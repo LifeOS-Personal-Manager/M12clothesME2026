@@ -22,7 +22,13 @@ node -v && npm -v && uv --version
 
 打开已有仓库，先检查 `pwd`、`id -un`、`git status -sb`、`git rev-parse HEAD`、`git remote -v`。使用 `dev/antigravity`，未经核对不切换分支、不覆盖改动。main 为主驾驶验收基线。
 
-本机是 GitHub 与开发机之间的传输端。服务器缺少 GitHub 授权时使用已同步的工作树，不要反复克隆。反重力按阶段在开发分支提交本地代码和脱敏报告，回报提交号。主驾驶用受信 SSH 取回分支，审查差异并单独验收。未经授权不得操作线上服务、域名、其他仓库、账户权限或真实用户数据。
+## 直接读写 GitHub
+
+仅使用经授权的本仓库专用身份。先运行 `git ls-remote origin HEAD` 确认直连权限。若授权未完成，保留当前工作树，仍可本地开发和提交，标明未推送。首次由主驾驶建立远端 dev/antigravity 和本地跟踪关系。每次开始先确认工作树干净、当前分支为 dev/antigravity，再执行 `git pull --ff-only`。保持 main 作为验收基线。
+
+按工单修改、自测、更新说明书，逐个暂存白名单内文件。用 `git diff --cached --check` 和 `git diff --cached --stat` 核对凭证、照片、测试数据与范围。提交后执行 `git push origin dev/antigravity`，用 `git rev-parse HEAD` 和 `git ls-remote origin refs/heads/dev/antigravity` 核对提交号，一致后回报。
+
+分支分歧、权限错误或远端更新时保留现场，禁止强推、硬重置、直接修改 main 或用个人令牌替代。GitHub 写权限作用于整个仓库，分支约定由执行者遵守。主驾驶从 GitHub 拉取指定提交做独立验收。禁止操作其他仓库或生产服务。
 
 ## 运行边界
 
