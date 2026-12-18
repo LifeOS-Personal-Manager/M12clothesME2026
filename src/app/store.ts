@@ -6,11 +6,14 @@ import type {
   OccasionId,
   Outfit,
   OutfitSlotEntry,
+  PlanEntry,
+  ProjectKind,
   ReferenceLook,
   SeasonTag,
   SlotType,
   SpaceId,
   StyleElement,
+  StyleProject,
   StyleTag,
   WardrobeItem,
   WearLog,
@@ -39,6 +42,8 @@ import {
 import type { OccasionContext, RecommendedOutfit } from '@/recommend/types';
 import { OCCASIONS } from '@/catalog/taxonomy';
 import { deleteWearLog, updateWearLogFeedback, type WearFeedbackUpdate } from '@/wear/service';
+import { copyPlanEntry, createPlanEntry, movePlanEntry } from '@/calendar/service';
+import { createStyleProject, duplicateProjectWithPlans } from '@/projects/service';
 
 export interface AppState {
   ready: boolean;
@@ -49,6 +54,9 @@ export interface AppState {
   wardrobe: WardrobeItem[];
   outfits: Outfit[];
   wearLogs: WearLog[];
+  plans: PlanEntry[];
+  projects: StyleProject[];
+  planUndoStack: PlanEntry[][];
   mediaMap: Record<string, MediaRecord>;
   filter: CatalogFilter;
   selectedReferenceId: string | null;
@@ -72,6 +80,9 @@ export const appState = reactive<AppState>({
   wardrobe: [],
   outfits: [],
   wearLogs: [],
+  plans: [],
+  projects: [],
+  planUndoStack: [],
   mediaMap: {},
   filter: {
     query: '',
@@ -110,6 +121,8 @@ function hydrateSnapshot(snap: Awaited<ReturnType<typeof localRepo.loadSpace>>):
   appState.wardrobe = snap.wardrobe.sort((a, b) => (a.demoCode ?? a.createdAt).localeCompare(b.demoCode ?? b.createdAt));
   appState.outfits = snap.outfits.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   appState.wearLogs = snap.wearLogs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  appState.plans = (snap.plans ?? []).sort((a, b) => (a.planDate ?? '9999').localeCompare(b.planDate ?? '9999'));
+  appState.projects = (snap.projects ?? []).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   appState.mediaMap = Object.fromEntries(snap.media.map((m) => [m.id, m]));
 }
 
@@ -647,4 +660,117 @@ export async function removeWearLog(logId: string): Promise<void> {
   await deleteWearLog(localRepo, logId);
   appState.wearLogs = appState.wearLogs.filter((l) => l.id !== logId);
   notify('已撤销该条实穿记录，不影响原计划', 'info');
+}
+
+/** V12-1: 添加穿搭计划（不计入实穿） */
+export async function addPlanForOutfit(input: {
+  planDate: string | null;
+  occasionId: OccasionId;
+  outfit: Outfit;
+  projectId?: string;
+  isDepartureWear?: boolean;
+  note?: string;
+}): Promise<PlanEntry> {
+  appState.planUndoStack = [...appState.planUndoStack.slice(-9), clonePlain(appState.plans)];
+  const entry = createPlanEntry({ spaceId: appState.spaceId, ...input });
+  await localRepo.put('plans', entry);
+  appState.plans = [...appState.plans, entry];
+  notify(entry.planDate ? `已安排到 ${entry.planDate}` : '已加入待安排区', 'success');
+  return entry;
+}
+
+/** V12-1: 移动计划日期（支持跨周末） */
+export async function movePlanToDate(planId: string, nextDate: string | null): Promise<void> {
+  const idx = appState.plans.findIndex((p) => p.id === planId);
+  if (idx === -1) return;
+  appState.planUndoStack = [...appState.planUndoStack.slice(-9), clonePlain(appState.plans)];
+  const updated = movePlanEntry(appState.plans[idx], nextDate);
+  await localRepo.put('plans', updated);
+  appState.plans.splice(idx, 1, updated);
+  notify(nextDate ? `已移至 ${nextDate}` : '已移回待安排区', 'info');
+}
+
+/** V12-1: 复制计划到另一天 */
+export async function copyPlanToDate(planId: string, targetDate: string | null): Promise<void> {
+  const src = appState.plans.find((p) => p.id === planId);
+  if (!src) return;
+  appState.planUndoStack = [...appState.planUndoStack.slice(-9), clonePlain(appState.plans)];
+  const copied = copyPlanEntry(src, targetDate);
+  await localRepo.put('plans', copied);
+  appState.plans = [...appState.plans, copied];
+  notify(`已复制到 ${targetDate ?? '待安排区'}`, 'success');
+}
+
+/** V12-1: 撤销上一次日历计划调整 */
+export async function undoPlanChange(): Promise<void> {
+  if (appState.planUndoStack.length === 0) return;
+  const prev = appState.planUndoStack[appState.planUndoStack.length - 1];
+  appState.planUndoStack = appState.planUndoStack.slice(0, -1);
+  // 同步回 IndexedDB
+  const curIds = new Set(appState.plans.map((p) => p.id));
+  const prevIds = new Set(prev.map((p) => p.id));
+  for (const id of curIds) {
+    if (!prevIds.has(id)) await localRepo.delete('plans', id);
+  }
+  await localRepo.putMany('plans', prev);
+  appState.plans = clonePlain(prev);
+  notify('已撤销上一次计划变动', 'info');
+}
+
+/** V12-2: 创建主题项目（日期可空） */
+export async function addProject(input: {
+  name: string;
+  kind: ProjectKind;
+  startDate?: string;
+  endDate?: string;
+  elementIds?: string[];
+  notes?: string;
+}): Promise<StyleProject> {
+  const proj = createStyleProject({ spaceId: appState.spaceId, ...input });
+  await localRepo.put('projects', proj);
+  appState.projects = [proj, ...appState.projects];
+  notify(`已创建项目「${proj.name}」`, 'success');
+  return proj;
+}
+
+/** V12-2: 复制项目及关联日程 */
+export async function cloneProject(projectId: string): Promise<StyleProject | null> {
+  const src = appState.projects.find((p) => p.id === projectId);
+  if (!src) return null;
+  const { project, clonedPlans } = duplicateProjectWithPlans(src, appState.plans);
+  await localRepo.put('projects', project);
+  await localRepo.putMany('plans', clonedPlans);
+  appState.projects = [project, ...appState.projects];
+  appState.plans = [...appState.plans, ...clonedPlans];
+  notify(`已复制项目「${project.name}」，修改不影响原项目`, 'success');
+  return project;
+}
+
+/** V12-2: 删除项目（仅解除计划关联，保留所有元素、单品、造型与实穿历史） */
+export async function removeProjectKeepAssets(projectId: string): Promise<void> {
+  await localRepo.delete('projects', projectId);
+  appState.projects = appState.projects.filter((p) => p.id !== projectId);
+  for (let i = 0; i < appState.plans.length; i++) {
+    if (appState.plans[i].projectId === projectId) {
+      const unlinked: PlanEntry = { ...clonePlain(appState.plans[i]), projectId: undefined };
+      await localRepo.put('plans', unlinked);
+      appState.plans.splice(i, 1, unlinked);
+    }
+  }
+  notify('已移除项目，关联的元素、单品与历史记录均已保留', 'info');
+}
+
+/** V12-3: 切换行李清单单品勾选状态（按单品 ID 保存） */
+export async function togglePackingCheck(projectId: string, itemId: string): Promise<void> {
+  const idx = appState.projects.findIndex((p) => p.id === projectId);
+  if (idx === -1) return;
+  const proj = clonePlain(appState.projects[idx]);
+  const exists = proj.checkedPackingItemIds.includes(itemId);
+  proj.checkedPackingItemIds = exists
+    ? proj.checkedPackingItemIds.filter((id) => id !== itemId)
+    : [...proj.checkedPackingItemIds, itemId];
+  proj.updatedAt = new Date().toISOString();
+  proj.version += 1;
+  await localRepo.put('projects', proj);
+  appState.projects.splice(idx, 1, proj);
 }

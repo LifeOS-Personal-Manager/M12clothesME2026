@@ -168,6 +168,8 @@ export async function commitBackupRestore(
     wardrobe: preview.bundle.records.wardrobe.map((w) => ({ ...w, spaceId: preview.targetSpace })),
     outfits: preview.bundle.records.outfits.map((o) => ({ ...o, spaceId: preview.targetSpace })),
     wearLogs: preview.bundle.records.wearLogs.map((l) => ({ ...l, spaceId: preview.targetSpace })),
+    plans: (preview.bundle.records.plans ?? []).map((p) => ({ ...p, spaceId: preview.targetSpace })),
+    projects: (preview.bundle.records.projects ?? []).map((p) => ({ ...p, spaceId: preview.targetSpace })),
     media: preview.bundle.media.map((m) => ({ ...m, spaceId: preview.targetSpace })),
   };
 

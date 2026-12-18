@@ -212,6 +212,49 @@ export interface BackupBundle {
     wardrobe: WardrobeItem[];
     outfits: Outfit[];
     wearLogs: WearLog[];
+    plans?: PlanEntry[];
+    projects?: StyleProject[];
   };
   media: MediaRecord[];
+}
+
+/** V12-1: 日历穿搭计划（与实穿记录独立，未排日期进待安排区） */
+export interface PlanEntry extends BaseEntity {
+  spaceId: SpaceId;
+  planDate: string | null; // YYYY-MM-DD local date, or null for unscheduled pool
+  timezone: string;
+  occasionId: OccasionId;
+  outfitId?: string;
+  outfitNameSnapshot: string;
+  slots: OutfitSlotEntry[];
+  projectId?: string;
+  isDepartureWear?: boolean;
+  note?: string;
+}
+
+export type ProjectKind = 'trip' | 'seasonal' | 'one_item_multi_wear' | 'custom';
+
+export interface ProjectConstraints {
+  maxOuters?: number;
+  allowRewearBottoms: boolean;
+  allowRewearShoes: boolean;
+  allowRewearTops: boolean;
+  rainExpected?: boolean;
+  luggageNote?: string;
+}
+
+/** V12-2: 主题穿搭项目（出差、换季、一衣多搭、自定义；日期可空） */
+export interface StyleProject extends BaseEntity {
+  spaceId: SpaceId;
+  name: string;
+  kind: ProjectKind;
+  startDate?: string;
+  endDate?: string;
+  referenceIds: string[];
+  elementIds: string[];
+  outfitIds: string[];
+  constraints: ProjectConstraints;
+  checkedPackingItemIds: string[];
+  archived: boolean;
+  notes?: string;
 }

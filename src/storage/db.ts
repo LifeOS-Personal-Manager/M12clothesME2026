@@ -1,9 +1,11 @@
 import type {
   MediaRecord,
   Outfit,
+  PlanEntry,
   ReferenceLook,
   SpaceId,
   StyleElement,
+  StyleProject,
   WardrobeItem,
   WearLog,
 } from '@/types/domain';
@@ -11,7 +13,7 @@ import { createDemoWardrobeItems, createSeedElements, createSeedReferences } fro
 import { clonePlain } from './id';
 
 export const DB_NAME = 'yiyousishi_local_db';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 export type StoreName =
   | 'references'
@@ -19,6 +21,8 @@ export type StoreName =
   | 'wardrobe'
   | 'outfits'
   | 'wearLogs'
+  | 'plans'
+  | 'projects'
   | 'media'
   | 'meta';
 
@@ -28,6 +32,8 @@ export interface SpaceSnapshot {
   wardrobe: WardrobeItem[];
   outfits: Outfit[];
   wearLogs: WearLog[];
+  plans: PlanEntry[];
+  projects: StyleProject[];
   media: MediaRecord[];
 }
 
@@ -36,7 +42,7 @@ function openDatabase(dbName = DB_NAME): Promise<IDBDatabase> {
     const req = indexedDB.open(dbName, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
-      const stores: StoreName[] = ['references', 'elements', 'wardrobe', 'outfits', 'wearLogs', 'media', 'meta'];
+      const stores: StoreName[] = ['references', 'elements', 'wardrobe', 'outfits', 'wearLogs', 'plans', 'projects', 'media', 'meta'];
       for (const name of stores) {
         if (!db.objectStoreNames.contains(name)) {
           const os = db.createObjectStore(name, { keyPath: name === 'meta' ? 'key' : 'id' });
@@ -160,15 +166,17 @@ export class LocalRepository {
   /** 读取整个空间的完整快照 */
   async loadSpace(spaceId: SpaceId): Promise<SpaceSnapshot> {
     await this.ensureInitialized(spaceId);
-    const [references, elements, wardrobe, outfits, wearLogs, media] = await Promise.all([
+    const [references, elements, wardrobe, outfits, wearLogs, plans, projects, media] = await Promise.all([
       this.getAllBySpace<ReferenceLook>('references', spaceId),
       this.getAllBySpace<StyleElement>('elements', spaceId),
       this.getAllBySpace<WardrobeItem>('wardrobe', spaceId),
       this.getAllBySpace<Outfit>('outfits', spaceId),
       this.getAllBySpace<WearLog>('wearLogs', spaceId),
+      this.getAllBySpace<PlanEntry>('plans', spaceId),
+      this.getAllBySpace<StyleProject>('projects', spaceId),
       this.getAllBySpace<MediaRecord>('media', spaceId),
     ]);
-    return { references, elements, wardrobe, outfits, wearLogs, media };
+    return { references, elements, wardrobe, outfits, wearLogs, plans, projects, media };
   }
 
   /** 重置示例空间（仅清除并重建 demo 空间，绝不改动 personal 私人库） */
@@ -183,7 +191,7 @@ export class LocalRepository {
   /** 清空指定空间内的全部记录与图片 */
   async clearSpace(spaceId: SpaceId): Promise<void> {
     const db = await this.db();
-    const stores: Array<Exclude<StoreName, 'meta'>> = ['references', 'elements', 'wardrobe', 'outfits', 'wearLogs', 'media'];
+    const stores: Array<Exclude<StoreName, 'meta'>> = ['references', 'elements', 'wardrobe', 'outfits', 'wearLogs', 'plans', 'projects', 'media'];
     const tx = db.transaction(stores, 'readwrite');
     for (const storeName of stores) {
       const os = tx.objectStore(storeName);
@@ -200,7 +208,7 @@ export class LocalRepository {
   /** 原子替换指定空间数据（用于备份恢复确认后切换） */
   async replaceSpaceAtomic(spaceId: SpaceId, snapshot: SpaceSnapshot): Promise<void> {
     const db = await this.db();
-    const stores: Array<Exclude<StoreName, 'meta'>> = ['references', 'elements', 'wardrobe', 'outfits', 'wearLogs', 'media'];
+    const stores: Array<Exclude<StoreName, 'meta'>> = ['references', 'elements', 'wardrobe', 'outfits', 'wearLogs', 'plans', 'projects', 'media'];
     const tx = db.transaction(stores, 'readwrite');
     for (const storeName of stores) {
       const os = tx.objectStore(storeName);
@@ -209,7 +217,7 @@ export class LocalRepository {
       for (const k of existingKeys) {
         os.delete(k);
       }
-      const nextRows = snapshot[storeName] as Array<{ spaceId: SpaceId }>;
+      const nextRows = (snapshot[storeName] ?? []) as Array<{ spaceId: SpaceId }>;
       for (const row of nextRows) {
         os.put(clonePlain({ ...row, spaceId }));
       }
