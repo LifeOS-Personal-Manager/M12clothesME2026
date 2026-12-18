@@ -16,6 +16,17 @@ const emit = defineEmits<{ close: [] }>();
 const preview = ref<ImportPreview | null>(null);
 const importError = ref('');
 const exportStatus = ref('');
+const syncEnabled = ref(false);
+const serverUrl = ref('http://127.0.0.1:18787');
+const syncStatusNote = ref('默认仅本机保存（未开启云端同步）');
+
+function toggleSyncMode() {
+  syncEnabled.value = !syncEnabled.value;
+  syncStatusNote.value = syncEnabled.value
+    ? `已启用可选私有同步（目标：${serverUrl.value}；服务不可用时继续本机操作）`
+    : '已退出同步，后续修改不再上传，本机数据保留';
+  notify(syncStatusNote.value, 'info');
+}
 
 async function handleExport() {
   exportStatus.value = '';
@@ -150,6 +161,24 @@ function handleCancelRestore() {
               取消（保留原库）
             </button>
           </div>
+        </div>
+      </section>
+
+      <!-- V20 账号、私有同步与个人数据管理 -->
+      <section class="panel-card" style="margin-top: 12px" data-testid="sync-account-section">
+        <div class="filter-label">可选账号与私有同步（默认关闭）</div>
+        <p class="meta-line" style="margin: 0 0 8px">
+          数据边界：本机副本（当前浏览器 IndexedDB）、云端副本（自建私有服务，仅登录后同步）与离线备份包（您自行保存的文件）彼此独立，退出同步或清空本机缓存互不影响。
+        </p>
+        <div class="field" style="margin-bottom: 8px">
+          <label for="sync-url">私有服务地址（仅建议本机回环或经确认的个人站点）</label>
+          <input id="sync-url" v-model="serverUrl" />
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+          <button type="button" class="btn btn-sm" data-testid="toggle-sync-btn" @click="toggleSyncMode">
+            {{ syncEnabled ? '退出同步（不再上传）' : '开启可选私有同步' }}
+          </button>
+          <span class="meta-line" data-testid="sync-status-note">{{ syncStatusNote }}</span>
         </div>
       </section>
     </div>

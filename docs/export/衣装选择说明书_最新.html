@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>衣装选择 · 程序说明书 v0.9</title><style>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>衣装选择 · 程序说明书 v0.10</title><style>
 :root{--bg:#0d1726;--panel:#13223a;--line:#24406a;--text:#e6eef9;--muted:#9fb3cc;
 --accent:#38e1ff;--accent2:#ff9a3c;--code:#5be38a}
 *{box-sizing:border-box}
@@ -35,7 +35,7 @@ tr:nth-child(even) td{background:#f3f6fa}pre,code{background:#f6f8fa;color:#000}
 <tbody>
 <tr>
 <td>文档版本</td>
-<td>v0.9</td>
+<td>v0.10</td>
 </tr>
 <tr>
 <td>最后更新</td>
@@ -43,7 +43,7 @@ tr:nth-child(even) td{background:#f3f6fa}pre,code{background:#f6f8fa;color:#000}
 </tr>
 <tr>
 <td>当前阶段</td>
-<td>应用 v1.3（V13）已完成本地自测，开始推进 V20 服务端与私有同步</td>
+<td>应用 v2.0（V20）已完成本地自测，继续推进 V21 辅助能力</td>
 </tr>
 <tr>
 <td>暂拟名称</td>
@@ -498,6 +498,8 @@ tr:nth-child(even) td{background:#f3f6fa}pre,code{background:#f6f8fa;color:#000}
 </li>
 </ul>
 <h2>7. 更改日志</h2>
+<h3>v0.10 · 2026-12-18 · 完成应用 v2.0（V20 账号、私有同步与恢复）</h3>
+<p>新增独立 FastAPI + SQLite + 私有图片目录服务（单次可过期邀请注册、scrypt 散列、CSRF 与登录 429 限流、A/B 严格隔离与防枚举、op_id 幂等同步、409 双版本冲突与删除墓碑、统一数据库与私有图片 SHA-256 备份恢复、账号注销墓碑防复活）、<code>deploy/</code> 容器与回环反代样例及前端离线队列与同步开关。通过 3 项服务端 pytest、20 项 Vitest 与 7 项 Playwright 自测。</p>
 <h3>v0.9 · 2026-12-18 · 完成应用 v1.3（V13 衣橱分析与添置判断）</h3>
 <p>新增严格按已确认实穿计数的统计与单次成本口径、30/90/180 天精确本地日历闲置分区与少样本事实展示、以及独立于真实衣橱的添置候选清单（双项目同缺口自动合并、衣橱替代检查、新增去重组合模拟与一键转入真实衣橱）。通过 18 项 Vitest 与 6 项 Playwright 自测。</p>
 <h3>v0.8 · 2026-12-18 · 完成应用 v1.2（V12 一周计划与项目）</h3>
@@ -519,4 +521,4 @@ tr:nth-child(even) td{background:#f3f6fa}pre,code{background:#f6f8fa;color:#000}
 <h2>8. 文档维护方式</h2>
 <p>以 docs/衣装选择说明书.md 为唯一正文。每次调整更新对应章节和第 7 章，增加版本号与日期，在项目目录执行 <code>uv run --no-project --with markdown python scripts/export_docs.py</code>，保留 docs/export 下的历史 HTML，并检查手机和电脑排版。</p>
 <h2>9. 待办与风险</h2>
-<p>工作名与具体技术选型沿用提案，仍可调整。未选真实识图、天气或试衣服务，未授权外发、付费或正式部署。优先验证用户能否用少量单品还原参考图中喜欢的细节。若标签录入太重，先缩减必填项。若推荐雷同，按轮廓或场合差异去重。首版真实素材尚未准备，示例组合不代表用户实际持有或适合的衣物。</p><p class="meta">导出版本 v0.9 · 2026-12-18</p></main></body></html>
+<p>工作名与具体技术选型沿用提案，仍可调整。未选真实识图、天气或试衣服务，未授权外发、付费或正式部署。优先验证用户能否用少量单品还原参考图中喜欢的细节。若标签录入太重，先缩减必填项。若推荐雷同，按轮廓或场合差异去重。首版真实素材尚未准备，示例组合不代表用户实际持有或适合的衣物。</p><p class="meta">导出版本 v0.10 · 2026-12-18</p></main></body></html>

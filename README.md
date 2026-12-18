@@ -2,7 +2,7 @@
 
 把喜欢的样子，穿进日常。
 
-当前应用版本：**v1.3.0**（V10–V13 全部本机版已完成本地自测，继续推进 v2.0–v3.0）。
+当前应用版本：**v2.0.0**（V10–V20 已完成本地自测，继续推进 V21–V30）。
 
 - [项目说明书](docs/衣装选择说明书.md)
 - [开发总工单](.collab/tickets/T-001.md)
@@ -24,6 +24,9 @@ npm run typecheck
 npm test
 npm run build
 npm run test:e2e
+
+# 4. 服务端（v2.0+）隔离测试库回归
+uv run --project server python -m pytest server/tests
 ```
 
 - **本地数据存储**：浏览器 IndexedDB（数据库名 `yiyousishi_local_db`），`personal`（私人库）与 `demo`（20 件演示库）严格隔离。

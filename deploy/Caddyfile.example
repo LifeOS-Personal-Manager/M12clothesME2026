@@ -1,0 +1,15 @@
+# 反向代理配置样例（正式上线前需另行确认域名、TLS 与访问控制，本次不改线上）
+# clothes.example.com {
+#     encode gzip
+#     handle /api/* {
+#         reverse_proxy 127.0.0.1:18787
+#     }
+#     handle /health {
+#         reverse_proxy 127.0.0.1:18787
+#     }
+#     handle {
+#         root * /srv/yiyousishi/dist
+#         try_files {path} /index.html
+#         file_server
+#     }
+# }
