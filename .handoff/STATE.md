@@ -6,7 +6,7 @@ SCOPE v1.5.0 sha=fd727877 ACK
 ## 已完成
 2026-12-18 U10 用户确认建立动态说明书、启用多 Agent 协同宪章。v1.3 已初始化。用户已定借鉴改造路线、Codex 主驾驶、反重力执行。说明书 v0.2 已导出，T-001 下有七份子工单，25 项任务均配验收标准。已建立独立本地 Git。
 ## 进行中
-v0.3 按用户要求切换至 GitHub M12clothesME2026 和阿里云隔离开发目录。未实施应用或部署。
+v0.4 已确认当前新加坡主机的 /home/ubuntu/M12clothesME2026 为开发目录。直接用 ubuntu 在 dev/antigravity 工作，不需要 SSH、GitHub 拉取或切换用户。阿里云仅留待后续验收。未开发或部署应用。
 ## 下一步
 按 .collab/tickets/T-001.md 和 .handoff/tasks/START.md 从 V10 开始，串行执行至 V30。反重力在 dev/antigravity 分支开发，只写白名单内文件，按阶段更新说明书并留证。Codex 负责独立验收、状态和归档。未授权外发真实照片、付费、发布或操作美食站。
 ## 门禁结果

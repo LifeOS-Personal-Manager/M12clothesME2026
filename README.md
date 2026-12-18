@@ -11,7 +11,16 @@
 
 ## 服务器工作方式
 
-在阿里云独立开发目录内以普通开发用户执行。打开已有仓库，先检查 `pwd`、`id -un`、`git status -sb`、`git rev-parse HEAD`、`git remote -v`。使用 `dev/antigravity`，未经核对不切换分支、不覆盖改动。main 为主驾驶验收基线。
+在反重力当前的新加坡主机用 ubuntu 执行。阿里云保留作后续验收，不从这里发起第二次 SSH，也无需克隆 GitHub 或切换用户。
+
+```bash
+cd /home/ubuntu/M12clothesME2026 || exit 1
+export PATH="$HOME/.local/bin:$PATH"
+git status -sb
+node -v && npm -v && uv --version
+```
+
+打开已有仓库，先检查 `pwd`、`id -un`、`git status -sb`、`git rev-parse HEAD`、`git remote -v`。使用 `dev/antigravity`，未经核对不切换分支、不覆盖改动。main 为主驾驶验收基线。
 
 本机是 GitHub 与开发机之间的传输端。服务器缺少 GitHub 授权时使用已同步的工作树，不要反复克隆。反重力按阶段在开发分支提交本地代码和脱敏报告，回报提交号。主驾驶用受信 SSH 取回分支，审查差异并单独验收。未经授权不得操作线上服务、域名、其他仓库、账户权限或真实用户数据。
 

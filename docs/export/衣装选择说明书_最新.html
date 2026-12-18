@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>衣装选择 · 程序说明书 v0.3</title><style>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>衣装选择 · 程序说明书 v0.4</title><style>
 :root{--bg:#0d1726;--panel:#13223a;--line:#24406a;--text:#e6eef9;--muted:#9fb3cc;
 --accent:#38e1ff;--accent2:#ff9a3c;--code:#5be38a}
 *{box-sizing:border-box}
@@ -35,7 +35,7 @@ tr:nth-child(even) td{background:#f3f6fa}pre,code{background:#f6f8fa;color:#000}
 <tbody>
 <tr>
 <td>文档版本</td>
-<td>v0.3</td>
+<td>v0.4</td>
 </tr>
 <tr>
 <td>最后更新</td>
@@ -472,6 +472,7 @@ tr:nth-child(even) td{background:#f3f6fa}pre,code{background:#f6f8fa;color:#000}
 <h3>4.3 协作</h3>
 <p>Codex 负责设计、开单、复核和归档，反重力串行执行。总单下的 25 项任务均有编号。首轮在服务器隔离目录用演示数据开发，自测后将结果与未验证项交回。应用阶段按 v1.0 至 v3.0 记录，说明书版本另计。外部能力未实际验证时单列待验，不宣称已上线。</p>
 <h3>4.4 服务器开发与版本交接</h3>
+<p>反重力在新加坡主机当前用户目录下的 M12clothesME2026 直接开发，启动命令见 README。无需再次 SSH 或从 GitHub 克隆。阿里云保留原始版本供后续验收，开发机不持有阿里云登录凭证。两端同名分支独立，不能假定自动同步。</p>
 <p>代码和工单通过 <a href="https://github.com/LifeOS-Personal-Manager/M12clothesME2026">M12clothesME2026</a> 交接。main 保存验收基线，反重力在独立开发目录的 dev/antigravity 分支逐期提交。仓库入口见 <a href="../../README.md">开发说明</a>。</p>
 <p>本机使用已有 GitHub 授权，通过 SSH 传送经过核对的 Git 版本到服务器。开发机无需保存个人 GitHub 凭证。执行者每期回报提交号、测试结果和未验项，主驾驶取回该分支，比较与基线的差异，再做独立验收。拉取之前先检查分支和工作树，仅允许快进更新，有分歧时保留双方提交并人工复核。</p>
 <p>本次只改变开发位置。v1.x 的个人数据仍保存在访问页面的浏览器内。服务器上仅使用演示数据，开发预览经 SSH 转发，不向公网发布。服务器环境受限时由主驾驶在电脑端补跑浏览器验收。</p>
@@ -489,8 +490,13 @@ tr:nth-child(even) td{background:#f3f6fa}pre,code{background:#f6f8fa;color:#000}
 <li>
 <p>D5 · 2026-12-18 · 用户指定 GitHub 与服务器开发。选择中转提交以避免在共享服务器放置个人凭证，代价是同步由主驾驶执行。如需服务器自动拉取再评估仓库专用授权。</p>
 </li>
+<li>
+<p>D6 · 2026-12-18 · 用户确认在反重力所在的新加坡服务器开发，阿里云用于后续验收。解决远程会话无法使用电脑上的 SSH 别名与仓库授权的问题。</p>
+</li>
 </ul>
 <h2>7. 更改日志</h2>
+<h3>v0.4 · 2026-12-18 · 修正开发环境</h3>
+<p>调整反重力入口、开发分支的取回位置及验收主机，保留七阶段、25 项交付要求。</p>
 <h3>v0.3 · 2026-12-18 · 服务器开发交接</h3>
 <p>增加 GitHub 协作路径、隔离开发分支和验收回传方式，更新任务单中的 Linux 命令与提交边界。</p>
 <h3>v0.2 · 2026-12-18 · 开发交接</h3>
@@ -500,4 +506,4 @@ tr:nth-child(even) td{background:#f3f6fa}pre,code{background:#f6f8fa;color:#000}
 <h2>8. 文档维护方式</h2>
 <p>以 docs/衣装选择说明书.md 为唯一正文。每次调整更新对应章节和第 7 章，增加版本号与日期，在项目目录执行 <code>uv run --no-project --with markdown python scripts/export_docs.py</code>，保留 docs/export 下的历史 HTML，并检查手机和电脑排版。</p>
 <h2>9. 待办与风险</h2>
-<p>工作名与具体技术选型沿用提案，仍可调整。未选真实识图、天气或试衣服务，未授权外发、付费或正式部署。优先验证用户能否用少量单品还原参考图中喜欢的细节。若标签录入太重，先缩减必填项。若推荐雷同，按轮廓或场合差异去重。首版真实素材尚未准备，示例组合不代表用户实际持有或适合的衣物。</p><p class="meta">导出版本 v0.3 · 2026-12-18</p></main></body></html>
+<p>工作名与具体技术选型沿用提案，仍可调整。未选真实识图、天气或试衣服务，未授权外发、付费或正式部署。优先验证用户能否用少量单品还原参考图中喜欢的细节。若标签录入太重，先缩减必填项。若推荐雷同，按轮廓或场合差异去重。首版真实素材尚未准备，示例组合不代表用户实际持有或适合的衣物。</p><p class="meta">导出版本 v0.4 · 2026-12-18</p></main></body></html>
