@@ -59,6 +59,25 @@ class AssistRecognizeRequest(BaseModel):
     consent_confirmed: bool = False
 
 
+class ShareCreateRequest(BaseModel):
+    invitee_username: str = Field(min_length=2, max_length=48)
+    outfit_name: str = Field(min_length=1, max_length=120)
+    snapshot: dict[str, Any]
+    media_ids: list[str] = Field(default_factory=list)
+    expiry_days: int = Field(default=7)
+    allow_feedback: bool = True
+
+
+class ShareFeedbackRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=500)
+
+
+class TryOnCreateRequest(BaseModel):
+    outfit_snapshot: dict[str, Any]
+    consent_confirmed: bool = False
+    engine_available: bool = False
+
+
 def create_app(data_dir: Path | None = None) -> FastAPI:
     cfg: ServerConfig = load_config(data_dir)
     init_db(cfg.db_path)
@@ -566,6 +585,228 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         """V21-3: 按手填城市与日期查询天气（本地替身，无需精确定位）。"""
         return query_city_weather_stub(city, target_date)
+
+    # ---------- V30-2: 虚拟试衣任务接口（未接入真实引擎时明确拒绝并说明） ----------
+    @app.post("/api/v1/tryons")
+    def create_tryon(
+        req: TryOnCreateRequest,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> dict[str, Any]:
+        if not req.consent_confirmed:
+            raise HTTPException(status_code=400, detail="未经用户确认处理方与删除方式，已拒绝")
+        if not req.engine_available:
+            raise HTTPException(status_code=503, detail="未接入真实虚拟试衣引擎，当前仅提供平铺造型板与本机叠图")
+        job_id = f"tryon-{uuid.uuid4().hex}"
+        now_s = utc_iso()
+        conn = get_conn()
+        try:
+            conn.execute(
+                """
+                INSERT INTO tryon_jobs(id, user_id, status, provider_name, simulated, consent_confirmed, outfit_snapshot_json, created_at, updated_at)
+                VALUES (?, ?, 'queued', 'authorized-test-stub', 1, 1, ?, ?, ?)
+                """,
+                (job_id, session["user_id"], json.dumps(req.outfit_snapshot, ensure_ascii=False), now_s, now_s),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        return {"id": job_id, "status": "queued", "simulated": True}
+
+    @app.post("/api/v1/tryons/{job_id}/cancel")
+    def cancel_tryon(
+        job_id: str,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> dict[str, Any]:
+        conn = get_conn()
+        try:
+            row = conn.execute(
+                "SELECT id FROM tryon_jobs WHERE id = ? AND user_id = ?",
+                (job_id, session["user_id"]),
+            ).fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="试衣任务不存在")
+            conn.execute(
+                "UPDATE tryon_jobs SET status = 'cancelled', result_note = NULL, updated_at = ? WHERE id = ?",
+                (utc_iso(), job_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        return {"id": job_id, "status": "cancelled"}
+
+    @app.delete("/api/v1/tryons/{job_id}")
+    def clear_tryon(
+        job_id: str,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> dict[str, Any]:
+        conn = get_conn()
+        try:
+            cur = conn.execute(
+                "DELETE FROM tryon_jobs WHERE id = ? AND user_id = ?",
+                (job_id, session["user_id"]),
+            )
+            conn.commit()
+            if cur.rowcount == 0:
+                raise HTTPException(status_code=404, detail="试衣任务不存在")
+        finally:
+            conn.close()
+        return {"cleared": True, "id": job_id}
+
+    # ---------- V30-3: 定向好友只读快照分享与撤销 ----------
+    @app.post("/api/v1/shares")
+    def create_share(
+        req: ShareCreateRequest,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> dict[str, Any]:
+        if req.expiry_days not in (1, 7, 30):
+            raise HTTPException(status_code=400, detail="有效期仅支持 1 / 7 / 30 天")
+        conn = get_conn()
+        try:
+            invitee = conn.execute(
+                "SELECT id, username FROM users WHERE username = ? AND deleted_at IS NULL",
+                (req.invitee_username,),
+            ).fetchone()
+            if not invitee:
+                raise HTTPException(status_code=404, detail="指定好友账号不存在")
+            # 确认分享的媒体归属本人且未删除
+            for mid in req.media_ids:
+                m = conn.execute(
+                    "SELECT id FROM media_files WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+                    (mid, session["user_id"]),
+                ).fetchone()
+                if not m:
+                    raise HTTPException(status_code=404, detail="包含无效或已删除的图片")
+
+            share_id = f"shr-{uuid.uuid4().hex}"
+            now_s = utc_iso()
+            expires_s = utc_iso(utc_now() + timedelta(days=req.expiry_days))
+            conn.execute(
+                """
+                INSERT INTO shares(id, owner_user_id, invitee_user_id, outfit_name, snapshot_json, media_ids_json, expires_at, allow_feedback, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    share_id,
+                    session["user_id"],
+                    invitee["id"],
+                    req.outfit_name,
+                    json.dumps(req.snapshot, ensure_ascii=False),
+                    json.dumps(req.media_ids),
+                    expires_s,
+                    1 if req.allow_feedback else 0,
+                    now_s,
+                ),
+            )
+            conn.commit()
+            return {"id": share_id, "expires_at": expires_s, "invitee_username": invitee["username"]}
+        finally:
+            conn.close()
+
+    def _load_accessible_share(conn: sqlite3.Connection, share_id: str, user_id: str) -> sqlite3.Row:
+        row = conn.execute("SELECT * FROM shares WHERE id = ?", (share_id,)).fetchone()
+        # 非作者也非受邀好友一律返回 404，防止 C 枚举或读取
+        if not row or user_id not in (row["owner_user_id"], row["invitee_user_id"]):
+            raise HTTPException(status_code=404, detail="分享不存在或无权查看")
+        if row["revoked_at"] is not None:
+            raise HTTPException(status_code=410, detail="该分享已被作者撤销")
+        if datetime.fromisoformat(row["expires_at"]) < utc_now():
+            raise HTTPException(status_code=410, detail="该分享已过期")
+        return row
+
+    @app.get("/api/v1/shares/{share_id}")
+    def read_share(
+        share_id: str,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> dict[str, Any]:
+        conn = get_conn()
+        try:
+            row = _load_accessible_share(conn, share_id, session["user_id"])
+            fbs = conn.execute(
+                "SELECT id, author_user_id, message, created_at FROM share_feedback WHERE share_id = ? ORDER BY created_at ASC",
+                (share_id,),
+            ).fetchall()
+            return {
+                "id": row["id"],
+                "outfit_name": row["outfit_name"],
+                "snapshot": json.loads(row["snapshot_json"]),
+                "media_ids": json.loads(row["media_ids_json"]),
+                "expires_at": row["expires_at"],
+                "allow_feedback": bool(row["allow_feedback"]),
+                "read_only": True,
+                "feedback": [dict(f) for f in fbs],
+            }
+        finally:
+            conn.close()
+
+    @app.get("/api/v1/shares/{share_id}/media/{media_id}")
+    def read_share_media(
+        share_id: str,
+        media_id: str,
+        session: dict[str, Any] = Depends(require_session),
+    ):
+        """每次重新鉴权；分享过期/撤销或源图删除后立即拒绝读取。"""
+        conn = get_conn()
+        try:
+            row = _load_accessible_share(conn, share_id, session["user_id"])
+            allowed_ids = json.loads(row["media_ids_json"])
+            if media_id not in allowed_ids:
+                raise HTTPException(status_code=404, detail="图片不在该分享范围内")
+            m = conn.execute(
+                "SELECT rel_path, mime_type FROM media_files WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+                (media_id, row["owner_user_id"]),
+            ).fetchone()
+        finally:
+            conn.close()
+        if not m:
+            raise HTTPException(status_code=410, detail="源图片已删除，无法继续查看")
+        p = cfg.media_dir / m["rel_path"]
+        if not p.exists():
+            raise HTTPException(status_code=410, detail="源图片已删除")
+        return FileResponse(
+            path=str(p),
+            media_type=m["mime_type"],
+            headers={"Cache-Control": "no-store, private"},
+        )
+
+    @app.post("/api/v1/shares/{share_id}/feedback")
+    def post_share_feedback(
+        share_id: str,
+        req: ShareFeedbackRequest,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> dict[str, Any]:
+        conn = get_conn()
+        try:
+            row = _load_accessible_share(conn, share_id, session["user_id"])
+            if not row["allow_feedback"]:
+                raise HTTPException(status_code=403, detail="作者已关闭该分享的反馈")
+            fb_id = f"fb-{uuid.uuid4().hex}"
+            now_s = utc_iso()
+            conn.execute(
+                "INSERT INTO share_feedback(id, share_id, author_user_id, message, created_at) VALUES (?, ?, ?, ?, ?)",
+                (fb_id, share_id, session["user_id"], req.message.strip(), now_s),
+            )
+            conn.commit()
+            return {"id": fb_id, "message": req.message.strip(), "created_at": now_s}
+        finally:
+            conn.close()
+
+    @app.post("/api/v1/shares/{share_id}/revoke")
+    def revoke_share(
+        share_id: str,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> dict[str, Any]:
+        conn = get_conn()
+        try:
+            cur = conn.execute(
+                "UPDATE shares SET revoked_at = ? WHERE id = ? AND owner_user_id = ?",
+                (utc_iso(), share_id, session["user_id"]),
+            )
+            conn.commit()
+            if cur.rowcount == 0:
+                raise HTTPException(status_code=404, detail="分享不存在或无权撤销")
+        finally:
+            conn.close()
+        return {"revoked": True, "id": share_id}
 
     return app
 

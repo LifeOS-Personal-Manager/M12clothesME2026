@@ -22,10 +22,12 @@ import { diffOutfitSlots, getSingleSlotAlternatives } from '@/recommend/engine';
 import { weatherService, type WeatherViewResult } from '@/weather/service';
 import { getLocalDateString } from '@/storage/id';
 import type { SlotType } from '@/types/domain';
+import StudioBoardModal from './StudioBoardModal.vue';
 
 const activeSlot = ref<SlotType>('shoes');
 const wearNote = ref('');
 const errorMsg = ref('');
+const showStudioBoard = ref(false);
 const showWeatherBar = ref(false);
 const weatherCity = ref('杭州');
 const weatherDate = ref(getLocalDateString());
@@ -483,6 +485,9 @@ async function handleWearNow() {
           <button type="button" class="btn" data-testid="clone-draft-btn" @click="cloneOutfitToDraft(draft)">
             复制改搭
           </button>
+          <button type="button" class="btn" data-testid="open-studio-board-btn" @click="showStudioBoard = true">
+            造型板 / 试穿与分享
+          </button>
           <button type="button" class="btn btn-primary" data-testid="wear-today-btn" @click="handleWearNow">
             今天穿了
           </button>
@@ -531,5 +536,7 @@ async function handleWearNow() {
         </div>
       </section>
     </div>
+
+    <StudioBoardModal v-if="showStudioBoard && draft" :outfit="draft" @close="showStudioBoard = false" />
   </div>
 </template>
