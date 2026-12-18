@@ -15,6 +15,9 @@ import {
 } from '@/app/store';
 import { COLOR_PRESETS, SEASONS, SLOT_LABELS, SLOT_SHORT_LABELS, STATUS_LABELS } from '@/catalog/taxonomy';
 import type { ItemStatus, SeasonTag, SlotType, WardrobeItem } from '@/types/domain';
+import InsightsWishlistPanel from './InsightsWishlistPanel.vue';
+
+const wardrobeSubTab = ref<'items' | 'insights' | 'wishlist'>('items');
 
 const activeSlotFilter = ref<SlotType | 'all'>('all');
 const showArchived = ref(false);
@@ -160,6 +163,15 @@ const statusOptions: ItemStatus[] = ['available', 'laundry', 'repair', 'archived
         <p class="section-desc">名称、品类、颜色三项即可入库，无照片也能用文字卡参与搭配。</p>
       </div>
       <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <button type="button" class="chip" :class="{ selected: wardrobeSubTab === 'items' }" data-testid="wardrobe-subtab-items" @click="wardrobeSubTab = 'items'">
+          单品库
+        </button>
+        <button type="button" class="chip" :class="{ selected: wardrobeSubTab === 'insights' }" data-testid="wardrobe-subtab-insights" @click="wardrobeSubTab = 'insights'">
+          实穿与闲置分析
+        </button>
+        <button type="button" class="chip" :class="{ selected: wardrobeSubTab === 'wishlist' }" data-testid="wardrobe-subtab-wishlist" @click="wardrobeSubTab = 'wishlist'">
+          添置判断（{{ appState.wishlist.filter((w) => w.status === 'candidate').length }}）
+        </button>
         <button type="button" class="btn btn-primary" data-testid="add-item-btn" @click="showAddModal = true">
           添一件
         </button>
@@ -184,7 +196,10 @@ const statusOptions: ItemStatus[] = ['available', 'laundry', 'repair', 'archived
       </div>
     </div>
 
+    <InsightsWishlistPanel v-if="wardrobeSubTab !== 'items'" :mode="wardrobeSubTab" />
+
     <!-- 品类筛选条 -->
+    <template v-else>
     <div class="chip-row" style="margin-bottom: 14px">
       <button type="button" class="chip" :class="{ selected: activeSlotFilter === 'all' }" @click="activeSlotFilter = 'all'">
         全部（{{ appState.wardrobe.filter((w) => showArchived || w.status !== 'archived').length }}）
@@ -265,6 +280,7 @@ const statusOptions: ItemStatus[] = ['available', 'laundry', 'repair', 'archived
         </div>
       </article>
     </div>
+    </template>
 
     <!-- 新增单品弹层 -->
     <div v-if="showAddModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="新增单品" @click.self="showAddModal = false">

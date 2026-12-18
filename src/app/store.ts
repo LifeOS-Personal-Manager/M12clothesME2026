@@ -17,6 +17,7 @@ import type {
   StyleTag,
   WardrobeItem,
   WearLog,
+  WishlistCandidate,
 } from '@/types/domain';
 import { localRepo } from '@/storage/db';
 import { clonePlain, generateId } from '@/storage/id';
@@ -44,6 +45,7 @@ import { OCCASIONS } from '@/catalog/taxonomy';
 import { deleteWearLog, updateWearLogFeedback, type WearFeedbackUpdate } from '@/wear/service';
 import { copyPlanEntry, createPlanEntry, movePlanEntry } from '@/calendar/service';
 import { createStyleProject, duplicateProjectWithPlans } from '@/projects/service';
+import { buildWardrobeItemFromCandidate, upsertWishlistGap } from '@/wishlist/service';
 
 export interface AppState {
   ready: boolean;
@@ -56,6 +58,7 @@ export interface AppState {
   wearLogs: WearLog[];
   plans: PlanEntry[];
   projects: StyleProject[];
+  wishlist: WishlistCandidate[];
   planUndoStack: PlanEntry[][];
   mediaMap: Record<string, MediaRecord>;
   filter: CatalogFilter;
@@ -82,6 +85,7 @@ export const appState = reactive<AppState>({
   wearLogs: [],
   plans: [],
   projects: [],
+  wishlist: [],
   planUndoStack: [],
   mediaMap: {},
   filter: {
@@ -123,6 +127,7 @@ function hydrateSnapshot(snap: Awaited<ReturnType<typeof localRepo.loadSpace>>):
   appState.wearLogs = snap.wearLogs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   appState.plans = (snap.plans ?? []).sort((a, b) => (a.planDate ?? '9999').localeCompare(b.planDate ?? '9999'));
   appState.projects = (snap.projects ?? []).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  appState.wishlist = (snap.wishlist ?? []).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   appState.mediaMap = Object.fromEntries(snap.media.map((m) => [m.id, m]));
 }
 
@@ -773,4 +778,61 @@ export async function togglePackingCheck(projectId: string, itemId: string): Pro
   proj.version += 1;
   await localRepo.put('projects', proj);
   appState.projects.splice(idx, 1, proj);
+}
+
+/** V13-3: 新增或合并添置候选（不写入真实衣橱） */
+export async function addWishlistCandidate(input: {
+  name: string;
+  slot: SlotType;
+  colorName: string;
+  colorHex: string;
+  budget?: number;
+  occasions: OccasionId[];
+  sourceRef: string;
+  notes?: string;
+}): Promise<WishlistCandidate> {
+  const { candidate, merged } = upsertWishlistGap(appState.wishlist, {
+    spaceId: appState.spaceId,
+    ...input,
+  });
+  await localRepo.put('wishlist', candidate);
+  if (merged) {
+    const idx = appState.wishlist.findIndex((w) => w.id === candidate.id);
+    if (idx >= 0) appState.wishlist.splice(idx, 1, candidate);
+    notify(`同类缺口已合并，并保留来源「${input.sourceRef}」`, 'info');
+  } else {
+    appState.wishlist = [candidate, ...appState.wishlist];
+    notify(`已加入添置清单：${candidate.name}（不会进入真实推荐）`, 'success');
+  }
+  return candidate;
+}
+
+/** V13-3: 将候选一次性转入真实衣橱 */
+export async function promoteWishlistToWardrobe(candidateId: string): Promise<WardrobeItem | null> {
+  const idx = appState.wishlist.findIndex((w) => w.id === candidateId);
+  if (idx === -1) return null;
+  const cand = appState.wishlist[idx];
+  if (cand.status === 'promoted') return null;
+
+  const newItem = buildWardrobeItemFromCandidate(cand);
+  await localRepo.put('wardrobe', newItem);
+  appState.wardrobe = [newItem, ...appState.wardrobe];
+
+  const updatedCand: WishlistCandidate = {
+    ...clonePlain(cand),
+    status: 'promoted',
+    promotedItemId: newItem.id,
+    updatedAt: new Date().toISOString(),
+    version: cand.version + 1,
+  };
+  await localRepo.put('wishlist', updatedCand);
+  appState.wishlist.splice(idx, 1, updatedCand);
+  notify(`已将「${newItem.name}」正式转入衣橱并更新缺口`, 'success');
+  return newItem;
+}
+
+export async function removeWishlistCandidate(candidateId: string): Promise<void> {
+  await localRepo.delete('wishlist', candidateId);
+  appState.wishlist = appState.wishlist.filter((w) => w.id !== candidateId);
+  notify('已移除该添置候选，衣橱未受影响', 'info');
 }

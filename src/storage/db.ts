@@ -8,12 +8,13 @@ import type {
   StyleProject,
   WardrobeItem,
   WearLog,
+  WishlistCandidate,
 } from '@/types/domain';
 import { createDemoWardrobeItems, createSeedElements, createSeedReferences } from '@/catalog/seedData';
 import { clonePlain } from './id';
 
 export const DB_NAME = 'yiyousishi_local_db';
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 
 export type StoreName =
   | 'references'
@@ -23,6 +24,7 @@ export type StoreName =
   | 'wearLogs'
   | 'plans'
   | 'projects'
+  | 'wishlist'
   | 'media'
   | 'meta';
 
@@ -34,6 +36,7 @@ export interface SpaceSnapshot {
   wearLogs: WearLog[];
   plans: PlanEntry[];
   projects: StyleProject[];
+  wishlist: WishlistCandidate[];
   media: MediaRecord[];
 }
 
@@ -42,7 +45,7 @@ function openDatabase(dbName = DB_NAME): Promise<IDBDatabase> {
     const req = indexedDB.open(dbName, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
-      const stores: StoreName[] = ['references', 'elements', 'wardrobe', 'outfits', 'wearLogs', 'plans', 'projects', 'media', 'meta'];
+      const stores: StoreName[] = ['references', 'elements', 'wardrobe', 'outfits', 'wearLogs', 'plans', 'projects', 'wishlist', 'media', 'meta'];
       for (const name of stores) {
         if (!db.objectStoreNames.contains(name)) {
           const os = db.createObjectStore(name, { keyPath: name === 'meta' ? 'key' : 'id' });
@@ -166,7 +169,7 @@ export class LocalRepository {
   /** 读取整个空间的完整快照 */
   async loadSpace(spaceId: SpaceId): Promise<SpaceSnapshot> {
     await this.ensureInitialized(spaceId);
-    const [references, elements, wardrobe, outfits, wearLogs, plans, projects, media] = await Promise.all([
+    const [references, elements, wardrobe, outfits, wearLogs, plans, projects, wishlist, media] = await Promise.all([
       this.getAllBySpace<ReferenceLook>('references', spaceId),
       this.getAllBySpace<StyleElement>('elements', spaceId),
       this.getAllBySpace<WardrobeItem>('wardrobe', spaceId),
@@ -174,9 +177,10 @@ export class LocalRepository {
       this.getAllBySpace<WearLog>('wearLogs', spaceId),
       this.getAllBySpace<PlanEntry>('plans', spaceId),
       this.getAllBySpace<StyleProject>('projects', spaceId),
+      this.getAllBySpace<WishlistCandidate>('wishlist', spaceId),
       this.getAllBySpace<MediaRecord>('media', spaceId),
     ]);
-    return { references, elements, wardrobe, outfits, wearLogs, plans, projects, media };
+    return { references, elements, wardrobe, outfits, wearLogs, plans, projects, wishlist, media };
   }
 
   /** 重置示例空间（仅清除并重建 demo 空间，绝不改动 personal 私人库） */
@@ -191,7 +195,7 @@ export class LocalRepository {
   /** 清空指定空间内的全部记录与图片 */
   async clearSpace(spaceId: SpaceId): Promise<void> {
     const db = await this.db();
-    const stores: Array<Exclude<StoreName, 'meta'>> = ['references', 'elements', 'wardrobe', 'outfits', 'wearLogs', 'plans', 'projects', 'media'];
+    const stores: Array<Exclude<StoreName, 'meta'>> = ['references', 'elements', 'wardrobe', 'outfits', 'wearLogs', 'plans', 'projects', 'wishlist', 'media'];
     const tx = db.transaction(stores, 'readwrite');
     for (const storeName of stores) {
       const os = tx.objectStore(storeName);
@@ -208,7 +212,7 @@ export class LocalRepository {
   /** 原子替换指定空间数据（用于备份恢复确认后切换） */
   async replaceSpaceAtomic(spaceId: SpaceId, snapshot: SpaceSnapshot): Promise<void> {
     const db = await this.db();
-    const stores: Array<Exclude<StoreName, 'meta'>> = ['references', 'elements', 'wardrobe', 'outfits', 'wearLogs', 'plans', 'projects', 'media'];
+    const stores: Array<Exclude<StoreName, 'meta'>> = ['references', 'elements', 'wardrobe', 'outfits', 'wearLogs', 'plans', 'projects', 'wishlist', 'media'];
     const tx = db.transaction(stores, 'readwrite');
     for (const storeName of stores) {
       const os = tx.objectStore(storeName);

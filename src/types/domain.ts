@@ -258,3 +258,20 @@ export interface StyleProject extends BaseEntity {
   archived: boolean;
   notes?: string;
 }
+
+/** V13-3: 添置候选清单（独立于真实衣橱，绝不混入真实推荐与实穿统计） */
+export interface WishlistCandidate extends BaseEntity {
+  spaceId: SpaceId;
+  gapKey: string;
+  name: string;
+  slot: SlotType;
+  colorName: string;
+  colorHex: string;
+  budget?: number;
+  currency: string;
+  occasions: OccasionId[];
+  sourceRefs: string[]; // 来源项目/搭配缺口说明，合并去重
+  status: 'candidate' | 'promoted' | 'removed';
+  promotedItemId?: string;
+  notes?: string;
+}
