@@ -32,6 +32,13 @@ import {
   duplicateOutfit,
   evaluateOutfitCompleteness,
 } from '@/outfits/service';
+import {
+  createDefaultOccasionContext,
+  recommendOutfits,
+} from '@/recommend/engine';
+import type { OccasionContext, RecommendedOutfit } from '@/recommend/types';
+import { OCCASIONS } from '@/catalog/taxonomy';
+import { deleteWearLog, updateWearLogFeedback, type WearFeedbackUpdate } from '@/wear/service';
 
 export interface AppState {
   ready: boolean;
@@ -48,6 +55,9 @@ export interface AppState {
   selectedElementId: string | null;
   selectedItemId: string | null;
   activeDraft: Outfit | null;
+  draftUndoStack: Outfit[];
+  activeOccasionId: OccasionId;
+  occasionContexts: Record<OccasionId, OccasionContext>;
   lastToast: { kind: 'info' | 'success' | 'error'; message: string } | null;
   wearPendingKey: string | null;
   lastWearTimestamp: Record<string, number>;
@@ -74,6 +84,11 @@ export const appState = reactive<AppState>({
   selectedElementId: null,
   selectedItemId: null,
   activeDraft: null,
+  draftUndoStack: [],
+  activeOccasionId: 'business_meeting',
+  occasionContexts: Object.fromEntries(
+    OCCASIONS.map((o) => [o.id, createDefaultOccasionContext(o.id)]),
+  ) as Record<OccasionId, OccasionContext>,
   lastToast: null,
   wearPendingKey: null,
   lastWearTimestamp: {},
@@ -533,4 +548,103 @@ export async function confirmBackupImport(preview: ImportPreview): Promise<void>
   hydrateSnapshot(snap);
   appState.activeDraft = null;
   notify('备份校验通过，已原子恢复至当前空间', 'success');
+}
+
+/** V11: 当前场合上下文 */
+export const activeOccasionContext = computed<OccasionContext>(
+  () => appState.occasionContexts[appState.activeOccasionId],
+);
+
+/** V11: 切换场合（独立保存当前场合草稿，互不覆盖） */
+export function selectOccasion(occasionId: OccasionId): void {
+  appState.occasionContexts[appState.activeOccasionId].draftOutfit = appState.activeDraft
+    ? clonePlain(appState.activeDraft)
+    : null;
+  appState.activeOccasionId = occasionId;
+  const savedDraft = appState.occasionContexts[occasionId].draftOutfit;
+  appState.activeDraft = savedDraft ? clonePlain(savedDraft) : null;
+  appState.draftUndoStack = [];
+}
+
+/** V11: 锁定/解锁单品（支持多件锁定） */
+export function toggleLockItem(itemId: string): void {
+  const ctx = appState.occasionContexts[appState.activeOccasionId];
+  if (ctx.lockedItemIds.includes(itemId)) {
+    ctx.lockedItemIds = ctx.lockedItemIds.filter((id) => id !== itemId);
+  } else {
+    ctx.lockedItemIds = [...ctx.lockedItemIds, itemId];
+  }
+  if (appState.activeDraft) {
+    appState.activeDraft.slots = appState.activeDraft.slots.map((s) => ({
+      ...s,
+      locked: Boolean(s.itemId && ctx.lockedItemIds.includes(s.itemId)),
+    }));
+  }
+}
+
+/** V11: 实时规则推荐结果 */
+export const currentRecommendation = computed(() =>
+  recommendOutfits(appState.wardrobe, appState.elements, appState.wearLogs, activeOccasionContext.value),
+);
+
+/** V11: 采纳某套推荐方案进入当前草稿（记录撤销栈） */
+export function adoptRecommendation(rec: RecommendedOutfit): void {
+  if (appState.activeDraft) {
+    appState.draftUndoStack = [...appState.draftUndoStack.slice(-9), clonePlain(appState.activeDraft)];
+  }
+  const now = new Date().toISOString();
+  const check = evaluateOutfitCompleteness(rec.slots);
+  appState.activeDraft = {
+    id: generateId('outfit'),
+    spaceId: appState.spaceId,
+    name: `${OCCASIONS.find((o) => o.id === rec.occasionId)?.label ?? '今日'}搭配`,
+    status: check.complete ? 'complete' : 'draft',
+    occasionId: rec.occasionId,
+    slots: clonePlain(rec.slots),
+    missingSlots: check.missingSlots,
+    notes: rec.reasons.join('；'),
+    reasons: rec.reasons,
+    tradeoff: rec.tradeoff,
+    createdAt: now,
+    updatedAt: now,
+    version: 1,
+  };
+  appState.occasionContexts[appState.activeOccasionId].draftOutfit = clonePlain(appState.activeDraft);
+}
+
+/** V11: 替换单个槽位并推入撤销栈 */
+export function replaceDraftSlotWithUndo(slot: SlotType, item: WardrobeItem | null): void {
+  if (appState.activeDraft) {
+    appState.draftUndoStack = [...appState.draftUndoStack.slice(-9), clonePlain(appState.activeDraft)];
+  }
+  replaceDraftSlot(slot, item);
+  if (appState.activeDraft) {
+    appState.occasionContexts[appState.activeOccasionId].draftOutfit = clonePlain(appState.activeDraft);
+  }
+}
+
+/** V11: 撤销上一次搭配改动 */
+export function undoDraftChange(): void {
+  if (appState.draftUndoStack.length === 0) return;
+  const prev = appState.draftUndoStack[appState.draftUndoStack.length - 1];
+  appState.draftUndoStack = appState.draftUndoStack.slice(0, -1);
+  appState.activeDraft = clonePlain(prev);
+  appState.occasionContexts[appState.activeOccasionId].draftOutfit = clonePlain(prev);
+  notify('已撤销上一次搭配改动', 'info');
+}
+
+/** V11-3: 更新实穿反馈 */
+export async function saveWearFeedback(logId: string, patch: WearFeedbackUpdate): Promise<void> {
+  const idx = appState.wearLogs.findIndex((l) => l.id === logId);
+  if (idx === -1) return;
+  const updated = await updateWearLogFeedback(localRepo, appState.wearLogs[idx], patch);
+  appState.wearLogs.splice(idx, 1, updated);
+  notify('已保存穿后评价，后续推荐将参考该反馈', 'success');
+}
+
+/** V11-3: 撤销/删除一条实穿记录 */
+export async function removeWearLog(logId: string): Promise<void> {
+  await deleteWearLog(localRepo, logId);
+  appState.wearLogs = appState.wearLogs.filter((l) => l.id !== logId);
+  notify('已撤销该条实穿记录，不影响原计划', 'info');
 }

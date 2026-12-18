@@ -1,24 +1,33 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import {
+  activeOccasionContext,
+  adoptRecommendation,
   appState,
   cloneOutfitToDraft,
+  currentRecommendation,
   notify,
   recordWearForOutfit,
-  replaceDraftSlot,
+  replaceDraftSlotWithUndo,
   saveActiveDraft,
+  selectOccasion,
   startBuildFromReference,
   switchSpace,
+  toggleLockItem,
+  undoDraftChange,
 } from '@/app/store';
-import { OCCASIONS, SLOT_LABELS, SLOT_SHORT_LABELS } from '@/catalog/taxonomy';
+import { COLOR_PRESETS, OCCASIONS, OCCASION_MAP, SEASONS, SLOT_LABELS, SLOT_SHORT_LABELS } from '@/catalog/taxonomy';
 import { evaluateOutfitCompleteness } from '@/outfits/service';
+import { diffOutfitSlots, getSingleSlotAlternatives } from '@/recommend/engine';
 import type { SlotType } from '@/types/domain';
 
 const activeSlot = ref<SlotType>('shoes');
 const wearNote = ref('');
 const errorMsg = ref('');
 
+const ctx = activeOccasionContext;
 const draft = computed(() => appState.activeDraft);
+const recResult = currentRecommendation;
 
 const completeness = computed(() => {
   if (!draft.value) return { complete: false, missingSlots: [] as SlotType[], reason: '' };
@@ -33,11 +42,46 @@ const unavailableCountForSlot = computed(() =>
   appState.wardrobe.filter((w) => w.slot === activeSlot.value && w.status === 'laundry').length,
 );
 
+const lastDiffs = computed(() => {
+  if (!draft.value || appState.draftUndoStack.length === 0) return [];
+  const prev = appState.draftUndoStack[appState.draftUndoStack.length - 1];
+  return diffOutfitSlots(prev.slots, draft.value.slots);
+});
+
 function startBlankDraft() {
   const refLook = appState.references[0];
   if (refLook) {
     startBuildFromReference(refLook);
   }
+}
+
+function toggleAvoidColor(colorName: string) {
+  const list = ctx.value.avoidColors;
+  ctx.value.avoidColors = list.includes(colorName)
+    ? list.filter((c) => c !== colorName)
+    : [...list, colorName];
+}
+
+function quickSwapSingleSlot(slot: SlotType) {
+  if (!draft.value) return;
+  const { alternatives, lockedBlocked } = getSingleSlotAlternatives(
+    draft.value.slots,
+    slot,
+    appState.wardrobe,
+    appState.elements,
+    appState.wearLogs,
+    ctx.value,
+  );
+  if (lockedBlocked) {
+    notify(`当前${SLOT_SHORT_LABELS[slot]}已锁定，请先解除锁定再替换`, 'error');
+    return;
+  }
+  if (alternatives.length === 0) {
+    notify(`没有其他可替换的${SLOT_SHORT_LABELS[slot]}，其余单品保持不变`, 'info');
+    return;
+  }
+  replaceDraftSlotWithUndo(slot, alternatives[0]);
+  notify(`已只换${SLOT_SHORT_LABELS[slot]}为「${alternatives[0].name}」，其余单品未变`, 'success');
 }
 
 async function handleSave(status: 'draft' | 'complete') {
@@ -69,7 +113,7 @@ async function handleWearNow() {
     <div class="section-header">
       <div>
         <h2 class="section-title">今日穿搭</h2>
-        <p class="section-desc">按参考模板把位置替换成自己的衣服，支持空衣橱存草稿、复制改搭与记录实穿。</p>
+        <p class="section-desc">先选今天去哪、冷暖与硬性要求，可锁定一件单品，在最多三套有区分的组合里微调。</p>
       </div>
       <div style="display: flex; gap: 8px; flex-wrap: wrap">
         <button type="button" class="btn" data-testid="new-draft-from-ref-btn" @click="startBlankDraft">
@@ -87,8 +131,189 @@ async function handleWearNow() {
       </div>
     </div>
 
+    <!-- V11-1: 十类场合与分场合偏好/硬约束 -->
+    <section class="panel-card" style="margin-bottom: 16px" aria-label="场合与着装条件" data-testid="occasion-panel">
+      <div class="filter-label">今天去哪？（十类场合独立保存偏好与锁定件）</div>
+      <div class="chip-row" style="margin-bottom: 12px">
+        <button
+          v-for="o in OCCASIONS"
+          :key="o.id"
+          type="button"
+          class="chip"
+          :class="{ selected: appState.activeOccasionId === o.id }"
+          :data-testid="`occasion-btn-${o.id}`"
+          @click="selectOccasion(o.id)"
+        >
+          {{ o.label }}
+        </button>
+      </div>
+
+      <div class="meta-line" style="margin-bottom: 10px">
+        当前场合：<strong>{{ OCCASION_MAP[appState.activeOccasionId].label }}</strong> ·
+        默认正式度 {{ OCCASION_MAP[appState.activeOccasionId].defaultFormality }}/5 ·
+        常见活动：{{ OCCASION_MAP[appState.activeOccasionId].typicalActivity }}
+      </div>
+
+      <div class="form-grid two-col" style="margin-bottom: 10px">
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+          <label class="meta-line" for="ctx-season">季节</label>
+          <select id="ctx-season" v-model="ctx.season" style="min-height: 36px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface)">
+            <option v-for="se in SEASONS" :key="se" :value="se">{{ se }}</option>
+          </select>
+
+          <label class="meta-line" for="ctx-walk">步行量</label>
+          <select id="ctx-walk" v-model="ctx.walkingLevel" style="min-height: 36px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface)">
+            <option value="low">室内少走</option>
+            <option value="medium">适中</option>
+            <option value="high">多走路 / 看展</option>
+          </select>
+
+          <button
+            type="button"
+            class="chip"
+            :class="{ selected: ctx.rainy }"
+            data-testid="toggle-rainy-btn"
+            @click="ctx.rainy = !ctx.rainy"
+          >
+            {{ ctx.rainy ? '雨天（已开）' : '雨天' }}
+          </button>
+        </div>
+
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+          <span class="meta-line">硬性着装要求（优先于偏好）：</span>
+          <button
+            type="button"
+            class="chip"
+            :class="{ selected: Boolean(ctx.hardConstraints.requireCollar) }"
+            data-testid="hc-collar-btn"
+            @click="ctx.hardConstraints.requireCollar = !ctx.hardConstraints.requireCollar"
+          >
+            必须有领
+          </button>
+          <button
+            type="button"
+            class="chip"
+            :class="{ selected: Boolean(ctx.hardConstraints.noSneakers) }"
+            data-testid="hc-nosneakers-btn"
+            @click="ctx.hardConstraints.noSneakers = !ctx.hardConstraints.noSneakers"
+          >
+            禁运动鞋
+          </button>
+          <button
+            type="button"
+            class="chip"
+            :class="{ selected: Boolean(ctx.hardConstraints.requireRainFriendly) }"
+            data-testid="hc-rain-btn"
+            @click="ctx.hardConstraints.requireRainFriendly = !ctx.hardConstraints.requireRainFriendly"
+          >
+            必须耐雨
+          </button>
+        </div>
+      </div>
+
+      <!-- 锁定想穿的单品 + 避开颜色 -->
+      <div style="display: flex; gap: 14px; flex-wrap: wrap; align-items: center">
+        <div v-if="appState.wardrobe.length > 0" style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center">
+          <span class="meta-line">想穿哪件（点按锁定）：</span>
+          <button
+            v-for="item in appState.wardrobe.filter((w) => w.slot === 'outer' || ctx.lockedItemIds.includes(w.id)).slice(0, 6)"
+            :key="item.id"
+            type="button"
+            class="chip"
+            :class="{ selected: ctx.lockedItemIds.includes(item.id) }"
+            :data-testid="`lock-item-${item.demoCode || item.id}`"
+            @click="toggleLockItem(item.id)"
+          >
+            <span class="swatch" :style="{ background: item.colorHex }" />
+            {{ ctx.lockedItemIds.includes(item.id) ? '已锁 · ' : '' }}{{ item.name }}
+          </button>
+        </div>
+
+        <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center">
+          <span class="meta-line">避开颜色：</span>
+          <button
+            v-for="c in COLOR_PRESETS.slice(0, 5)"
+            :key="c.name"
+            type="button"
+            class="chip"
+            :class="{ selected: ctx.avoidColors.includes(c.name) }"
+            @click="toggleAvoidColor(c.name)"
+          >
+            {{ c.name }}
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- V11-2: 规则推荐（最多 3 套有实质区别的方案，或明确冲突说明） -->
+    <section
+      v-if="appState.wardrobe.length > 0"
+      class="panel-card"
+      style="margin-bottom: 16px"
+      aria-label="今日推荐组合"
+      data-testid="recommendation-section"
+    >
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 8px">
+        <strong style="font-family: var(--font-serif); font-size: 17px">
+          可穿推荐（{{ recResult.outfits.length }} 套）
+        </strong>
+        <span class="meta-line">只用本空间标作可穿的单品，按场合、天气、元素与实穿反馈排序</span>
+      </div>
+
+      <div
+        v-if="recResult.conflict"
+        class="empty-box"
+        style="border-color: var(--danger); text-align: left"
+        data-testid="recommendation-conflict"
+      >
+        <h3 style="color: var(--danger)">当前条件暂无法直接出套</h3>
+        <p style="color: var(--ink)">{{ recResult.conflict.message }}</p>
+        <ul style="margin: 0; padding-left: 18px; font-size: 13px; color: var(--ink-muted)">
+          <li v-for="(act, i) in recResult.conflict.suggestedActions" :key="i">{{ act }}</li>
+        </ul>
+      </div>
+
+      <div v-else class="wardrobe-grid" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))" data-testid="recommendation-cards">
+        <article
+          v-for="(rec, idx) in recResult.outfits"
+          :key="rec.id"
+          class="panel-card"
+          style="background: var(--bg); display: flex; flex-direction: column; gap: 8px"
+          :data-testid="`rec-card-${idx}`"
+        >
+          <div style="display: flex; justify-content: space-between; align-items: center">
+            <strong style="font-family: var(--font-serif)">方案 {{ idx + 1 }}</strong>
+            <span class="badge badge-brand">{{ OCCASION_MAP[rec.occasionId].label }}</span>
+          </div>
+          <div class="chip-row">
+            <span v-for="s in rec.slots" :key="s.slot" class="badge">
+              <span v-if="s.colorHexSnapshot" class="swatch" :style="{ background: s.colorHexSnapshot, marginRight: '4px' }" />
+              {{ s.itemNameSnapshot }}
+            </span>
+          </div>
+          <ul style="margin: 0; padding-left: 16px; font-size: 13px; color: var(--ink)">
+            <li>{{ rec.reasons[0] }}</li>
+            <li>{{ rec.reasons[1] }}</li>
+          </ul>
+          <div class="meta-line">可调整点：{{ rec.tradeoff }}</div>
+          <div v-if="rec.feedbackWarnings.length" class="meta-line" style="color: var(--warn)">
+            {{ rec.feedbackWarnings.join('；') }}
+          </div>
+          <button
+            type="button"
+            class="btn btn-sm btn-primary"
+            style="margin-top: auto"
+            :data-testid="`adopt-rec-${idx}`"
+            @click="adoptRecommendation(rec)"
+          >
+            选这套微调
+          </button>
+        </article>
+      </div>
+    </section>
+
     <div v-if="!draft" class="empty-box" data-testid="today-empty">
-      <h3>先选一套参考，或从已存造型里继续改搭</h3>
+      <h3>先选一套推荐方案，或从图鉴带入参考</h3>
       <p>没有完整衣橱也没关系，可以先保留参考草稿，等添入衣物再补全位置。</p>
       <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap">
         <button type="button" class="btn btn-primary" @click="startBlankDraft">照着第一套参考搭</button>
@@ -114,11 +339,8 @@ async function handleWearNow() {
           </span>
         </div>
 
-        <div class="field" style="margin-bottom: 12px">
-          <label for="draft-occ">适用场合</label>
-          <select id="draft-occ" v-model="draft.occasionId">
-            <option v-for="o in OCCASIONS" :key="o.id" :value="o.id">{{ o.label }}</option>
-          </select>
+        <div v-if="lastDiffs.length" class="meta-line" style="margin-bottom: 8px; color: var(--brand)" data-testid="draft-diff-banner">
+          与上一版差异：{{ lastDiffs.join('；') }}
         </div>
 
         <div style="display: flex; flex-direction: column; gap: 8px">
@@ -135,26 +357,44 @@ async function handleWearNow() {
                 <span v-if="slotEntry.colorHexSnapshot" class="swatch" :style="{ background: slotEntry.colorHexSnapshot }" />
                 <strong>{{ slotEntry.itemNameSnapshot }}</strong>
                 <span class="meta-line">({{ slotEntry.colorNameSnapshot }})</span>
+                <span v-if="slotEntry.locked" class="badge badge-brand">已锁定</span>
               </div>
               <div v-if="slotEntry.substituteNote" class="meta-line" style="margin-top: 2px">
                 {{ slotEntry.substituteNote }}
               </div>
             </div>
-            <div style="display: flex; gap: 6px; flex-shrink: 0">
+            <div style="display: flex; gap: 4px; flex-shrink: 0; flex-wrap: wrap">
+              <button
+                v-if="slotEntry.itemId"
+                type="button"
+                class="btn btn-sm"
+                :data-testid="`lock-slot-${slotEntry.slot}`"
+                @click="toggleLockItem(slotEntry.itemId)"
+              >
+                {{ slotEntry.locked ? '解锁' : '锁定' }}
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                :data-testid="`quick-swap-${slotEntry.slot}`"
+                @click="quickSwapSingleSlot(slotEntry.slot)"
+              >
+                只换{{ SLOT_SHORT_LABELS[slotEntry.slot] }}
+              </button>
               <button
                 type="button"
                 class="btn btn-sm"
                 :data-testid="`select-slot-${slotEntry.slot}`"
                 @click="activeSlot = slotEntry.slot"
               >
-                替换
+                挑选
               </button>
               <button
                 v-if="slotEntry.itemId"
                 type="button"
                 class="btn btn-sm btn-ghost"
                 :data-testid="`clear-slot-${slotEntry.slot}`"
-                @click="replaceDraftSlot(slotEntry.slot, null)"
+                @click="replaceDraftSlotWithUndo(slotEntry.slot, null)"
               >
                 留空
               </button>
@@ -175,6 +415,15 @@ async function handleWearNow() {
         </div>
 
         <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px">
+          <button
+            type="button"
+            class="btn"
+            :disabled="appState.draftUndoStack.length === 0"
+            data-testid="undo-draft-btn"
+            @click="undoDraftChange"
+          >
+            撤销上一步
+          </button>
           <button type="button" class="btn" data-testid="save-draft-btn" @click="handleSave('draft')">
             保存草稿
           </button>
@@ -187,26 +436,16 @@ async function handleWearNow() {
           >
             保存为齐套造型
           </button>
-          <button
-            type="button"
-            class="btn"
-            data-testid="clone-draft-btn"
-            @click="cloneOutfitToDraft(draft)"
-          >
+          <button type="button" class="btn" data-testid="clone-draft-btn" @click="cloneOutfitToDraft(draft)">
             复制改搭
           </button>
-          <button
-            type="button"
-            class="btn btn-primary"
-            data-testid="wear-today-btn"
-            @click="handleWearNow"
-          >
+          <button type="button" class="btn btn-primary" data-testid="wear-today-btn" @click="handleWearNow">
             今天穿了
           </button>
         </div>
       </section>
 
-      <!-- 右侧 / 下半屏：横向或列表替换单品 -->
+      <!-- 右侧 / 下半屏：替换单品 -->
       <section class="panel-card" aria-label="替换当前位置单品">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px">
           <strong style="font-family: var(--font-serif); font-size: 16px">
@@ -234,7 +473,7 @@ async function handleWearNow() {
             class="slot-row"
             style="width: 100%; text-align: left"
             :data-testid="`candidate-item-${item.id}`"
-            @click="replaceDraftSlot(activeSlot, item)"
+            @click="replaceDraftSlotWithUndo(activeSlot, item)"
           >
             <div style="display: flex; align-items: center; gap: 10px">
               <span class="swatch" :style="{ background: item.colorHex, width: '16px', height: '16px' }" />
