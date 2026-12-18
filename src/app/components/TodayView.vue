@@ -19,11 +19,30 @@ import {
 import { COLOR_PRESETS, OCCASIONS, OCCASION_MAP, SEASONS, SLOT_LABELS, SLOT_SHORT_LABELS } from '@/catalog/taxonomy';
 import { evaluateOutfitCompleteness } from '@/outfits/service';
 import { diffOutfitSlots, getSingleSlotAlternatives } from '@/recommend/engine';
+import { weatherService, type WeatherViewResult } from '@/weather/service';
+import { getLocalDateString } from '@/storage/id';
 import type { SlotType } from '@/types/domain';
 
 const activeSlot = ref<SlotType>('shoes');
 const wearNote = ref('');
 const errorMsg = ref('');
+const showWeatherBar = ref(false);
+const weatherCity = ref('杭州');
+const weatherDate = ref(getLocalDateString());
+const weatherTemp = ref(16);
+const weatherRainy = ref(false);
+const weatherResult = ref<WeatherViewResult | null>(null);
+
+function applyManualWeather() {
+  weatherResult.value = weatherService.applyManualOverride(
+    weatherCity.value || '本地城市',
+    weatherDate.value,
+    weatherTemp.value,
+    weatherRainy.value,
+  );
+  ctx.value.rainy = weatherRainy.value;
+  ctx.value.temperature = weatherTemp.value <= 12 ? 'cold' : weatherTemp.value >= 25 ? 'warm' : 'mild';
+}
 
 const ctx = activeOccasionContext;
 const draft = computed(() => appState.activeDraft);
@@ -116,6 +135,9 @@ async function handleWearNow() {
         <p class="section-desc">先选今天去哪、冷暖与硬性要求，可锁定一件单品，在最多三套有区分的组合里微调。</p>
       </div>
       <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <button type="button" class="btn" data-testid="toggle-weather-bar-btn" @click="showWeatherBar = !showWeatherBar">
+          {{ showWeatherBar ? '收起天气辅助' : '手填城市天气（可选）' }}
+        </button>
         <button type="button" class="btn" data-testid="new-draft-from-ref-btn" @click="startBlankDraft">
           从图鉴带入一套
         </button>
@@ -130,6 +152,28 @@ async function handleWearNow() {
         </button>
       </div>
     </div>
+
+    <!-- V21-3: 可选城市天气与手动覆盖（绝不申请精确定位） -->
+    <section v-if="showWeatherBar" class="panel-card" style="margin-bottom: 14px" data-testid="weather-bar">
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+        <label class="meta-line" for="w-city">城市</label>
+        <input id="w-city" v-model="weatherCity" data-testid="weather-city-input" style="width: 110px; min-height: 36px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: 6px" />
+        <label class="meta-line" for="w-date">日期</label>
+        <input id="w-date" v-model="weatherDate" type="date" style="min-height: 36px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: 6px" />
+        <label class="meta-line" for="w-temp">温度(°C)</label>
+        <input id="w-temp" v-model.number="weatherTemp" type="number" style="width: 72px; min-height: 36px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: 6px" />
+        <button type="button" class="chip" :class="{ selected: weatherRainy }" data-testid="weather-rainy-toggle" @click="weatherRainy = !weatherRainy">
+          {{ weatherRainy ? '降雨' : '无雨' }}
+        </button>
+        <button type="button" class="btn btn-sm btn-primary" data-testid="apply-weather-btn" @click="applyManualWeather">
+          应用天气条件
+        </button>
+      </div>
+      <div v-if="weatherResult?.record" class="meta-line" style="margin-top: 8px" data-testid="weather-hint">
+        来源：{{ weatherResult.record.source }}（{{ weatherResult.record.city }} · {{ weatherResult.record.targetDate }}）·
+        {{ weatherResult.shoeSwapHint }}
+      </div>
+    </section>
 
     <!-- V11-1: 十类场合与分场合偏好/硬约束 -->
     <section class="panel-card" style="margin-bottom: 16px" aria-label="场合与着装条件" data-testid="occasion-panel">

@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from .config import ServerConfig, load_config
 from .db import connect_db, init_db, next_cursor
+from .providers import query_city_weather_stub, recognize_item_local_stub
 from .security import LoginRateLimiter, generate_session_pair, hash_password, hash_token, verify_password
 
 
@@ -50,6 +51,12 @@ class SyncOpItem(BaseModel):
 
 class SyncPushRequest(BaseModel):
     ops: list[SyncOpItem]
+
+
+class AssistRecognizeRequest(BaseModel):
+    media_id: str
+    dominant_hex: str | None = None
+    consent_confirmed: bool = False
 
 
 def create_app(data_dir: Path | None = None) -> FastAPI:
@@ -531,6 +538,34 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         finally:
             conn.close()
         return {"deleted": True, "id": media_id}
+
+    @app.post("/api/v1/assist/recognize")
+    def assist_recognize(
+        req: AssistRecognizeRequest,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> dict[str, Any]:
+        """V21-1: 传入已确认的本人图片引用返回候选，不直接写入衣橱。"""
+        if not req.consent_confirmed:
+            raise HTTPException(status_code=400, detail="未经用户确认处理范围，已拒绝识别")
+        conn = get_conn()
+        try:
+            row = conn.execute(
+                "SELECT id FROM media_files WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+                (req.media_id, session["user_id"]),
+            ).fetchone()
+        finally:
+            conn.close()
+        if not row:
+            raise HTTPException(status_code=404, detail="图片引用不存在或无权访问")
+        return recognize_item_local_stub(req.media_id, req.dominant_hex)
+
+    @app.get("/api/v1/weather")
+    def get_weather(
+        city: str = Query(min_length=1, max_length=48),
+        target_date: str = Query(min_length=8, max_length=16),
+    ) -> dict[str, Any]:
+        """V21-3: 按手填城市与日期查询天气（本地替身，无需精确定位）。"""
+        return query_city_weather_stub(city, target_date)
 
     return app
 
