@@ -2,12 +2,32 @@
 
 把喜欢的样子，穿进日常。
 
-个人穿搭项目的开发起点。当前为设计和工单基线，尚无可运行应用。
+当前应用版本：**v1.0.0**（V10 已完成本地自测，持续迭代至 v3.0）。
 
 - [项目说明书](docs/衣装选择说明书.md)
 - [开发总工单](.collab/tickets/T-001.md)
 - [分阶段执行与验收](.handoff/tasks/START.md)
 - [第一阶段](.handoff/tasks/V10.md)
+
+## 快速启动与测试（v1.0+）
+
+```bash
+# 1. 干净安装依赖（首次或 CI 复现）
+npm ci
+
+# 2. 启动本地开发预览（仅监听 127.0.0.1，不暴露公网）
+npm run dev
+# 停止服务：在运行终端按 Ctrl+C
+
+# 3. 类型检查、单元测试、静态构建与四视口 E2E 验收
+npm run typecheck
+npm test
+npm run build
+npm run test:e2e
+```
+
+- **本地数据存储**：浏览器 IndexedDB（数据库名 `yiyousishi_local_db`），`personal`（私人库）与 `demo`（20 件演示库）严格隔离。
+- **备份与恢复**：点击右上角「私人库 / 示例库 · 备份」可导出带 `schemaVersion` 与 SHA-256 校验清单的 `.json` 备份包（含图片），导入前先预览件数与冲突，确认后才原子切换。
 
 ## 服务器工作方式
 

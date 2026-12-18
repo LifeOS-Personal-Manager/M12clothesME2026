@@ -1,0 +1,536 @@
+import { reactive, computed } from 'vue';
+import type {
+  ItemStatus,
+  MediaRecord,
+  NavTab,
+  OccasionId,
+  Outfit,
+  OutfitSlotEntry,
+  ReferenceLook,
+  SeasonTag,
+  SlotType,
+  SpaceId,
+  StyleElement,
+  StyleTag,
+  WardrobeItem,
+  WearLog,
+} from '@/types/domain';
+import { localRepo } from '@/storage/db';
+import { clonePlain, generateId } from '@/storage/id';
+import { deletePhotoAndThumb, processAndStorePhoto } from '@/storage/media';
+import {
+  commitBackupRestore,
+  exportSpaceBackup,
+  inspectBackupJson,
+  type ImportPreview,
+} from '@/storage/backup';
+import { filterReferences, lookupByElement, type CatalogFilter } from '@/catalog/search';
+import { sanitizeExternalUrl } from '@/catalog/taxonomy';
+import {
+  createDraftFromReference,
+  createWearLogFromOutfit,
+  duplicateOutfit,
+  evaluateOutfitCompleteness,
+} from '@/outfits/service';
+
+export interface AppState {
+  ready: boolean;
+  spaceId: SpaceId;
+  activeTab: NavTab;
+  references: ReferenceLook[];
+  elements: StyleElement[];
+  wardrobe: WardrobeItem[];
+  outfits: Outfit[];
+  wearLogs: WearLog[];
+  mediaMap: Record<string, MediaRecord>;
+  filter: CatalogFilter;
+  selectedReferenceId: string | null;
+  selectedElementId: string | null;
+  selectedItemId: string | null;
+  activeDraft: Outfit | null;
+  lastToast: { kind: 'info' | 'success' | 'error'; message: string } | null;
+  wearPendingKey: string | null;
+  lastWearTimestamp: Record<string, number>;
+}
+
+export const appState = reactive<AppState>({
+  ready: false,
+  spaceId: 'personal',
+  activeTab: 'catalog',
+  references: [],
+  elements: [],
+  wardrobe: [],
+  outfits: [],
+  wearLogs: [],
+  mediaMap: {},
+  filter: {
+    query: '',
+    styles: [],
+    occasions: [],
+    seasons: [],
+    elementId: undefined,
+  },
+  selectedReferenceId: null,
+  selectedElementId: null,
+  selectedItemId: null,
+  activeDraft: null,
+  lastToast: null,
+  wearPendingKey: null,
+  lastWearTimestamp: {},
+});
+
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function notify(message: string, kind: 'info' | 'success' | 'error' = 'info'): void {
+  appState.lastToast = { kind, message };
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    appState.lastToast = null;
+  }, 3600);
+}
+
+function hydrateSnapshot(snap: Awaited<ReturnType<typeof localRepo.loadSpace>>): void {
+  appState.references = snap.references.sort((a, b) => a.id.localeCompare(b.id));
+  appState.elements = snap.elements.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  appState.wardrobe = snap.wardrobe.sort((a, b) => (a.demoCode ?? a.createdAt).localeCompare(b.demoCode ?? b.createdAt));
+  appState.outfits = snap.outfits.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  appState.wearLogs = snap.wearLogs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  appState.mediaMap = Object.fromEntries(snap.media.map((m) => [m.id, m]));
+}
+
+/** 启动应用并按说明书规则决定首次默认页（存过一套后默认进今日穿搭） */
+export async function bootstrapApp(): Promise<void> {
+  const savedSpace = (await localRepo.getMeta<SpaceId>('active_space')) ?? 'personal';
+  appState.spaceId = savedSpace;
+  const snap = await localRepo.loadSpace(savedSpace);
+  hydrateSnapshot(snap);
+
+  // 从 URL hash 恢复路由状态
+  applyHashToState();
+  if (!window.location.hash) {
+    appState.activeTab = appState.outfits.length > 0 ? 'today' : 'catalog';
+  }
+  appState.ready = true;
+}
+
+export function syncStateToHash(): void {
+  const params = new URLSearchParams();
+  params.set('tab', appState.activeTab);
+  if (appState.selectedReferenceId) params.set('ref', appState.selectedReferenceId);
+  if (appState.selectedElementId) params.set('el', appState.selectedElementId);
+  if (appState.selectedItemId) params.set('item', appState.selectedItemId);
+  if (appState.filter.query) params.set('q', appState.filter.query);
+  if (appState.filter.styles.length) params.set('styles', appState.filter.styles.join(','));
+  if (appState.filter.occasions.length) params.set('occasions', appState.filter.occasions.join(','));
+  const nextHash = `#${params.toString()}`;
+  if (window.location.hash !== nextHash) {
+    window.history.pushState({ scrollY: window.scrollY }, '', nextHash);
+  }
+}
+
+export function applyHashToState(): void {
+  const raw = window.location.hash.replace(/^#/, '');
+  if (!raw) return;
+  const params = new URLSearchParams(raw);
+  const tab = params.get('tab') as NavTab | null;
+  if (tab && ['catalog', 'today', 'plan', 'wardrobe'].includes(tab)) {
+    appState.activeTab = tab;
+  }
+  appState.selectedReferenceId = params.get('ref');
+  appState.selectedElementId = params.get('el');
+  appState.selectedItemId = params.get('item');
+  appState.filter.query = params.get('q') ?? '';
+  const styles = params.get('styles');
+  appState.filter.styles = styles ? (styles.split(',').filter(Boolean) as StyleTag[]) : [];
+  const occasions = params.get('occasions');
+  appState.filter.occasions = occasions ? (occasions.split(',').filter(Boolean) as OccasionId[]) : [];
+}
+
+export async function switchSpace(spaceId: SpaceId): Promise<void> {
+  appState.spaceId = spaceId;
+  await localRepo.setMeta('active_space', spaceId);
+  const snap = await localRepo.loadSpace(spaceId);
+  hydrateSnapshot(snap);
+  appState.activeDraft = null;
+  appState.selectedReferenceId = null;
+  appState.selectedElementId = null;
+  appState.selectedItemId = null;
+  notify(spaceId === 'demo' ? '已切换到示例库（20 件演示单品，与私人库隔离）' : '已切换到我的私人库', 'info');
+}
+
+export async function resetDemoLibrary(): Promise<void> {
+  const snap = await localRepo.resetDemoSpace();
+  if (appState.spaceId === 'demo') {
+    hydrateSnapshot(snap);
+    appState.activeDraft = null;
+  }
+  notify('示例库已恢复初始 20 件演示单品，私人库未受影响', 'success');
+}
+
+export const filteredReferences = computed(() =>
+  filterReferences(appState.references, appState.elements, appState.filter),
+);
+
+export const selectedReference = computed(() => {
+  if (!appState.selectedReferenceId) return null;
+  return appState.references.find((r) => r.id === appState.selectedReferenceId) ?? null;
+});
+
+export const isMissingReferenceId = computed(() =>
+  Boolean(appState.selectedReferenceId && !selectedReference.value),
+);
+
+export const selectedElementLookup = computed(() => {
+  if (!appState.selectedElementId) return null;
+  const el = appState.elements.find((e) => e.id === appState.selectedElementId);
+  if (!el) return null;
+  return lookupByElement(el, appState.references, appState.wardrobe, appState.outfits, appState.wearLogs);
+});
+
+export const selectedWardrobeItem = computed(() => {
+  if (!appState.selectedItemId) return null;
+  return appState.wardrobe.find((i) => i.id === appState.selectedItemId) ?? null;
+});
+
+/** 收藏新的参考卡（支持只贴链接 + 点评，拒绝危险链接） */
+export async function addReferenceLook(input: {
+  title: string;
+  sourceName: string;
+  sourceUrl?: string;
+  author?: string;
+  favoritePoint: string;
+  styles: StyleTag[];
+  occasions: OccasionId[];
+  seasons: SeasonTag[];
+  personalNote?: string;
+}): Promise<ReferenceLook> {
+  const now = new Date().toISOString();
+  const safeUrl = sanitizeExternalUrl(input.sourceUrl);
+  const look: ReferenceLook = {
+    id: generateId('ref'),
+    spaceId: appState.spaceId,
+    title: input.title.trim(),
+    subtitle: input.personalNote?.trim() || '个人收藏参考',
+    styles: input.styles.length ? input.styles : ['商务休闲'],
+    occasions: input.occasions.length ? input.occasions : ['daily_commute'],
+    seasons: input.seasons.length ? input.seasons : ['春', '秋'],
+    author: input.author?.trim() || '未注明作者',
+    sourceName: input.sourceName.trim() || '个人随手收藏（未填出处）',
+    sourceUrl: safeUrl,
+    licenseBasis: safeUrl ? '仅保存原文链接与个人笔记' : '个人文字笔记（未假造出处）',
+    accessedAt: now.slice(0, 10),
+    favoritePoint: input.favoritePoint.trim(),
+    parts: [
+      { slot: 'outer', label: '参考外套（待拆解）', colorName: '藏青', colorHex: '#22334A', note: '' },
+      { slot: 'top', label: '参考内搭（待拆解）', colorName: '米白', colorHex: '#EFECE3', note: '' },
+      { slot: 'bottom', label: '参考下装（待拆解）', colorName: '炭灰', colorHex: '#43464B', note: '' },
+      { slot: 'shoes', label: '参考鞋履（待拆解）', colorName: '深棕', colorHex: '#4E3728', note: '' },
+    ],
+    elementIds: [],
+    substitutions: ['可在试搭页按自有单品逐一替换'],
+    notSuitableFor: '按实际场合微调',
+    personalNote: input.personalNote?.trim() || '',
+    illustrationKey: 'look-01',
+    isBuiltin: false,
+    createdAt: now,
+    updatedAt: now,
+    version: 1,
+  };
+  await localRepo.put('references', look);
+  appState.references = [...appState.references, look];
+  notify('已收藏到风格图鉴', 'success');
+  return look;
+}
+
+/** 只摘一处元素（如单独存一个配色或细节） */
+export async function addStyleElement(input: {
+  kind: StyleElement['kind'];
+  name: string;
+  clue: string;
+  swapTip: string;
+  colorName?: string;
+  colorHex?: string;
+  tags?: string[];
+}): Promise<StyleElement> {
+  const now = new Date().toISOString();
+  const el: StyleElement = {
+    id: generateId('el'),
+    spaceId: appState.spaceId,
+    kind: input.kind,
+    name: input.name.trim(),
+    clue: input.clue.trim(),
+    swapTip: input.swapTip.trim() || '先用衣橱相近色调替代',
+    colorName: input.colorName?.trim() || undefined,
+    colorHex: input.colorHex || undefined,
+    tags: input.tags?.length ? input.tags : [input.colorName || input.name].filter(Boolean) as string[],
+    createdAt: now,
+    updatedAt: now,
+    version: 1,
+  };
+  await localRepo.put('elements', el);
+  appState.elements = [...appState.elements, el];
+  notify(`已摘录元素「${el.name}」`, 'success');
+  return el;
+}
+
+/** 新建衣橱单品（名称、品类、颜色必填，照片可选） */
+export async function addWardrobeItem(input: {
+  name: string;
+  slot: SlotType;
+  colorName: string;
+  colorHex: string;
+  brand?: string;
+  size?: string;
+  fit?: string;
+  material?: string;
+  price?: number;
+  seasons?: SeasonTag[];
+  occasions?: OccasionId[];
+  formality?: 1 | 2 | 3 | 4 | 5;
+  notes?: string;
+  photoFile?: File | null;
+  rotationDeg?: 0 | 90 | 180 | 270;
+}): Promise<WardrobeItem> {
+  if (!input.name.trim()) throw new Error('请填写单品名称');
+  if (!input.colorName.trim()) throw new Error('请填写单品颜色');
+
+  let photoId: string | undefined;
+  let thumbId: string | undefined;
+  if (input.photoFile) {
+    const processed = await processAndStorePhoto(localRepo, appState.spaceId, input.photoFile, input.rotationDeg ?? 0);
+    photoId = processed.original.id;
+    thumbId = processed.thumb.id;
+    appState.mediaMap[processed.original.id] = processed.original;
+    appState.mediaMap[processed.thumb.id] = processed.thumb;
+  }
+
+  const now = new Date().toISOString();
+  const item: WardrobeItem = {
+    id: generateId('item'),
+    spaceId: appState.spaceId,
+    name: input.name.trim(),
+    slot: input.slot,
+    colorName: input.colorName.trim(),
+    colorHex: input.colorHex || '#263F57',
+    brand: input.brand?.trim() || undefined,
+    size: input.size?.trim() || undefined,
+    fit: input.fit?.trim() || undefined,
+    material: input.material?.trim() || undefined,
+    price: typeof input.price === 'number' && !Number.isNaN(input.price) ? input.price : undefined,
+    currency: 'CNY',
+    seasons: input.seasons?.length ? input.seasons : ['春', '秋'],
+    occasions: input.occasions?.length ? input.occasions : ['daily_commute'],
+    formality: input.formality ?? 3,
+    status: 'available',
+    photoId,
+    thumbId,
+    notes: input.notes?.trim() || undefined,
+    tags: [input.colorName.trim(), input.material?.trim() || '', input.fit?.trim() || ''].filter(Boolean),
+    createdAt: now,
+    updatedAt: now,
+    version: 1,
+  };
+
+  await localRepo.put('wardrobe', item);
+  appState.wardrobe = [item, ...appState.wardrobe];
+  notify(`已添入衣橱：${item.name}`, 'success');
+  return item;
+}
+
+export async function updateWardrobeItemStatus(itemId: string, status: ItemStatus): Promise<void> {
+  const idx = appState.wardrobe.findIndex((i) => i.id === itemId);
+  if (idx === -1) return;
+  const updated: WardrobeItem = {
+    ...appState.wardrobe[idx],
+    status,
+    updatedAt: new Date().toISOString(),
+    version: appState.wardrobe[idx].version + 1,
+  };
+  await localRepo.put('wardrobe', updated);
+  appState.wardrobe.splice(idx, 1, updated);
+  notify(`已更新状态`, 'info');
+}
+
+export async function uploadItemPhoto(
+  itemId: string,
+  file: File,
+  rotationDeg: 0 | 90 | 180 | 270 = 0,
+): Promise<void> {
+  const idx = appState.wardrobe.findIndex((i) => i.id === itemId);
+  if (idx === -1) throw new Error('单品不存在');
+  const existing = appState.wardrobe[idx];
+
+  const processed = await processAndStorePhoto(localRepo, appState.spaceId, file, rotationDeg);
+  // 替换成功后清理旧图
+  if (existing.photoId || existing.thumbId) {
+    await deletePhotoAndThumb(localRepo, existing.photoId, existing.thumbId);
+    if (existing.photoId) delete appState.mediaMap[existing.photoId];
+    if (existing.thumbId) delete appState.mediaMap[existing.thumbId];
+  }
+
+  appState.mediaMap[processed.original.id] = processed.original;
+  appState.mediaMap[processed.thumb.id] = processed.thumb;
+
+  const updated: WardrobeItem = {
+    ...existing,
+    photoId: processed.original.id,
+    thumbId: processed.thumb.id,
+    updatedAt: new Date().toISOString(),
+    version: existing.version + 1,
+  };
+  await localRepo.put('wardrobe', updated);
+  appState.wardrobe.splice(idx, 1, updated);
+  notify('照片已重编码去定位并保存', 'success');
+}
+
+export async function removeItemPhoto(itemId: string): Promise<void> {
+  const idx = appState.wardrobe.findIndex((i) => i.id === itemId);
+  if (idx === -1) return;
+  const existing = appState.wardrobe[idx];
+  await deletePhotoAndThumb(localRepo, existing.photoId, existing.thumbId);
+  if (existing.photoId) delete appState.mediaMap[existing.photoId];
+  if (existing.thumbId) delete appState.mediaMap[existing.thumbId];
+
+  const updated: WardrobeItem = {
+    ...existing,
+    photoId: undefined,
+    thumbId: undefined,
+    updatedAt: new Date().toISOString(),
+    version: existing.version + 1,
+  };
+  await localRepo.put('wardrobe', updated);
+  appState.wardrobe.splice(idx, 1, updated);
+  notify('已彻底删除原图副本与缩略图', 'info');
+}
+
+export async function deleteWardrobeItem(itemId: string): Promise<void> {
+  const existing = appState.wardrobe.find((i) => i.id === itemId);
+  if (!existing) return;
+  await deletePhotoAndThumb(localRepo, existing.photoId, existing.thumbId);
+  if (existing.photoId) delete appState.mediaMap[existing.photoId];
+  if (existing.thumbId) delete appState.mediaMap[existing.thumbId];
+  await localRepo.delete('wardrobe', itemId);
+  appState.wardrobe = appState.wardrobe.filter((i) => i.id !== itemId);
+  if (appState.selectedItemId === itemId) appState.selectedItemId = null;
+  notify(`已删除单品「${existing.name}」`, 'info');
+}
+
+/** 从图鉴一键「照着搭」进入今日试搭 */
+export function startBuildFromReference(look: ReferenceLook): void {
+  appState.activeDraft = createDraftFromReference(look, appState.wardrobe, appState.spaceId);
+  appState.selectedReferenceId = null;
+  appState.activeTab = 'today';
+  syncStateToHash();
+  notify(`已带入「${look.title}」，可按位置替换自有单品`, 'info');
+}
+
+/** 替换当前草稿中某一位置的单品 */
+export function replaceDraftSlot(slot: SlotType, item: WardrobeItem | null): void {
+  if (!appState.activeDraft) return;
+  const nextSlots: OutfitSlotEntry[] = appState.activeDraft.slots.map((s) => {
+    if (s.slot !== slot) return s;
+    if (!item) {
+      return {
+        ...s,
+        itemId: undefined,
+        itemNameSnapshot: '待补单品',
+        colorNameSnapshot: '未定',
+        colorHexSnapshot: undefined,
+      };
+    }
+    return {
+      ...s,
+      itemId: item.id,
+      itemNameSnapshot: item.name,
+      colorNameSnapshot: item.colorName,
+      colorHexSnapshot: item.colorHex,
+      substituteNote: `已选用 ${item.name}`,
+    };
+  });
+  const check = evaluateOutfitCompleteness(nextSlots);
+  appState.activeDraft = {
+    ...appState.activeDraft,
+    slots: nextSlots,
+    missingSlots: check.missingSlots,
+    status: check.complete ? 'complete' : 'draft',
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/** 保存当前试搭为草稿或齐套造型 */
+export async function saveActiveDraft(requestedStatus: 'draft' | 'complete'): Promise<Outfit> {
+  if (!appState.activeDraft) {
+    throw new Error('当前没有可保存的搭配草稿');
+  }
+  const check = evaluateOutfitCompleteness(appState.activeDraft.slots);
+  if (requestedStatus === 'complete' && !check.complete) {
+    throw new Error(check.reason ?? '缺少必需单品，不能标作齐套');
+  }
+
+  const now = new Date().toISOString();
+  const toSave: Outfit = {
+    ...clonePlain(appState.activeDraft),
+    status: requestedStatus === 'complete' && check.complete ? 'complete' : 'draft',
+    missingSlots: check.missingSlots,
+    updatedAt: now,
+    version: appState.activeDraft.version + 1,
+  };
+  await localRepo.put('outfits', toSave);
+  const idx = appState.outfits.findIndex((o) => o.id === toSave.id);
+  if (idx >= 0) {
+    appState.outfits.splice(idx, 1, toSave);
+  } else {
+    appState.outfits = [toSave, ...appState.outfits];
+  }
+  appState.activeDraft = clonePlain(toSave);
+  notify(toSave.status === 'complete' ? `已保存齐套造型「${toSave.name}」` : `已保存草稿「${toSave.name}」`, 'success');
+  return toSave;
+}
+
+/** 复制已有造型进入试搭改搭（不改变原造型） */
+export function cloneOutfitToDraft(outfit: Outfit): void {
+  appState.activeDraft = duplicateOutfit(outfit);
+  appState.activeTab = 'today';
+  syncStateToHash();
+  notify(`已复制「${outfit.name}」用于改搭，原造型保持不变`, 'info');
+}
+
+/** 记录“今天穿了”（含防双击去重） */
+export async function recordWearForOutfit(outfit: Outfit, note = ''): Promise<WearLog | null> {
+  const log = createWearLogFromOutfit(outfit, appState.wardrobe, { note });
+  const key = log.dedupeKey!;
+  const nowMs = Date.now();
+  const lastMs = appState.lastWearTimestamp[key] ?? 0;
+
+  // 防双击：5 秒内同套同日重复点击只记一笔
+  if (appState.wearPendingKey === key || nowMs - lastMs < 5000) {
+    return null;
+  }
+
+  appState.wearPendingKey = key;
+  appState.lastWearTimestamp[key] = nowMs;
+  try {
+    await localRepo.put('wearLogs', log);
+    appState.wearLogs = [log, ...appState.wearLogs];
+    notify(`已记入实穿：${log.outfitNameSnapshot}`, 'success');
+    return log;
+  } finally {
+    appState.wearPendingKey = null;
+  }
+}
+
+export async function exportCurrentSpaceJson(): Promise<string> {
+  const bundle = await exportSpaceBackup(localRepo, appState.spaceId);
+  return JSON.stringify(bundle, null, 2);
+}
+
+export async function previewBackupImport(rawJson: string): Promise<ImportPreview> {
+  return inspectBackupJson(localRepo, rawJson, appState.spaceId);
+}
+
+export async function confirmBackupImport(preview: ImportPreview): Promise<void> {
+  const snap = await commitBackupRestore(localRepo, preview);
+  hydrateSnapshot(snap);
+  appState.activeDraft = null;
+  notify('备份校验通过，已原子恢复至当前空间', 'success');
+}
