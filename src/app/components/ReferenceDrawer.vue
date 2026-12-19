@@ -157,6 +157,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
         <!-- 来源、授权与个人结论 -->
         <div class="panel-card">
           <h4 style="margin: 0 0 8px; font-family: var(--font-serif)">出处、场合与试穿结论</h4>
+          <div v-if="selectedReference.audience" class="meta-line">适用人群：{{ selectedReference.audience }}</div>
           <div class="meta-line">风格：{{ selectedReference.styles.join(' · ') }}</div>
           <div class="meta-line">场合：{{ selectedReference.occasions.map((o) => OCCASION_MAP[o]?.label).join(' · ') }}</div>
           <div class="meta-line">季节：{{ selectedReference.seasons.join(' / ') }}</div>

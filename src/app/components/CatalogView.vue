@@ -11,6 +11,7 @@ import {
 } from '@/app/store';
 import { getLookFallbackSvgUrl, getLookIllustrationUrl, LOOK_ILLUSTRATIONS } from '@/catalog/seedData';
 import {
+  AUDIENCE_TAGS,
   COLOR_PRESETS,
   ELEMENT_KIND_LABELS,
   OCCASIONS,
@@ -18,7 +19,7 @@ import {
   SEASONS,
   STYLE_TAGS,
 } from '@/catalog/taxonomy';
-import type { ElementKind, OccasionId, ReferenceLook, SeasonTag, StyleTag } from '@/types/domain';
+import type { AudienceTag, ElementKind, OccasionId, ReferenceLook, SeasonTag, StyleTag } from '@/types/domain';
 
 const showFiltersMobile = ref(false);
 const showCollectModal = ref(false);
@@ -47,11 +48,18 @@ const elementForm = ref({
 const hasActiveFilters = computed(
   () =>
     Boolean(appState.filter.query) ||
+    (appState.filter.audiences?.length ?? 0) > 0 ||
     appState.filter.styles.length > 0 ||
     appState.filter.occasions.length > 0 ||
     appState.filter.seasons.length > 0 ||
     Boolean(appState.filter.elementId),
 );
+
+function toggleAudience(a: AudienceTag) {
+  const list = appState.filter.audiences ?? [];
+  appState.filter.audiences = list.includes(a) ? list.filter((x) => x !== a) : [...list, a];
+  syncStateToHash();
+}
 
 function toggleStyle(s: StyleTag) {
   const list = appState.filter.styles;
@@ -73,6 +81,7 @@ function toggleSeason(se: SeasonTag) {
 
 function clearAllFilters() {
   appState.filter.query = '';
+  appState.filter.audiences = [];
   appState.filter.styles = [];
   appState.filter.occasions = [];
   appState.filter.seasons = [];
@@ -194,6 +203,23 @@ const firstLook = computed(() => appState.references[0]);
         </div>
 
         <div :class="['filter-body', { open: showFiltersMobile }]">
+          <div class="filter-group">
+            <span class="filter-label">人群 / 家人（全人群覆盖）</span>
+            <div class="chip-row">
+              <button
+                v-for="a in AUDIENCE_TAGS"
+                :key="a"
+                type="button"
+                class="chip"
+                :class="{ selected: (appState.filter.audiences ?? []).includes(a) }"
+                :data-testid="`filter-audience-${a}`"
+                @click="toggleAudience(a)"
+              >
+                {{ a }}
+              </button>
+            </div>
+          </div>
+
           <div class="filter-group">
             <span class="filter-label">风格（可多选）</span>
             <div class="chip-row">
@@ -358,7 +384,7 @@ const firstLook = computed(() => appState.references[0]);
               />
               <div class="look-badge-row">
                 <span class="badge">{{ look.styles[0] }}</span>
-                <span class="badge badge-brand">{{ look.isBuiltin ? '实拍参考' : '个人收藏' }}</span>
+                <span class="badge badge-brand">{{ look.audience || (look.isBuiltin ? '实拍参考' : '个人收藏') }}</span>
               </div>
               <div
                 v-if="look.illustrationKey && LOOK_ILLUSTRATIONS[look.illustrationKey]"

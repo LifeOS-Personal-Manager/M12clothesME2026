@@ -1,4 +1,21 @@
-import type { ElementKind, ItemStatus, OccasionId, SeasonTag, SlotType, StyleTag } from '@/types/domain';
+import type { AudienceTag, ElementKind, ItemStatus, OccasionId, SeasonTag, SlotType, StyleTag } from '@/types/domain';
+
+/** 全人群 / 家人标签 */
+export const AUDIENCE_TAGS: readonly AudienceTag[] = [
+  '男士',
+  '女士',
+  '儿童',
+  '长辈',
+  '亲子家庭',
+] as const;
+
+export const AUDIENCE_ALIASES: Record<AudienceTag, string[]> = {
+  男士: ['男士', '男性', '男装', '先生', '爸爸'],
+  女士: ['女士', '女性', '女装', '女生', '妈妈'],
+  儿童: ['儿童', '孩子', '小孩', '童装', '男孩', '女孩', '宝宝'],
+  长辈: ['长辈', '银发', '熟龄', '父母', '老人'],
+  亲子家庭: ['亲子', '家庭', '家人', '一家', '全家'],
+};
 
 /** 首批十二种核心风格（说明书 §2.7） */
 export const STYLE_TAGS: readonly StyleTag[] = [

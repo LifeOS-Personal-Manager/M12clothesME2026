@@ -7,6 +7,8 @@ export type SpaceId = 'personal' | 'demo';
 
 export type NavTab = 'catalog' | 'today' | 'plan' | 'wardrobe';
 
+export type AudienceTag = '男士' | '女士' | '儿童' | '长辈' | '亲子家庭';
+
 export type StyleTag =
   | '经典商务'
   | '商务休闲'
@@ -73,6 +75,7 @@ export interface ReferenceLook extends BaseEntity {
   spaceId: SpaceId;
   title: string;
   subtitle: string;
+  audience?: AudienceTag;
   styles: StyleTag[];
   occasions: OccasionId[];
   seasons: SeasonTag[];

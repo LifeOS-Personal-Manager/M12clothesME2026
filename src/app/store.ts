@@ -90,6 +90,7 @@ export const appState = reactive<AppState>({
   mediaMap: {},
   filter: {
     query: '',
+    audiences: [],
     styles: [],
     occasions: [],
     seasons: [],

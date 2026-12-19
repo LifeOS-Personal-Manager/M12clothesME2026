@@ -151,8 +151,19 @@ export class LocalRepository {
   /** 初始化空间基础数据：图鉴与元素始终可用；私人衣橱默认为空，示例库预置 20 件 */
   async ensureInitialized(spaceId: SpaceId): Promise<void> {
     const refs = await this.getAllBySpace<ReferenceLook>('references', spaceId);
+    const seedRefs = createSeedReferences(spaceId);
     if (refs.length === 0) {
-      await this.putMany('references', createSeedReferences(spaceId));
+      await this.putMany('references', seedRefs);
+    } else if (refs.some((r) => r.isBuiltin && !r.audience)) {
+      // 平滑补齐已有内置图鉴的全人群标签与实拍元数据，不动用户自建收藏
+      const seedMap = new Map(seedRefs.map((s) => [s.id, s]));
+      const upgraded = refs
+        .filter((r) => r.isBuiltin && seedMap.has(r.id))
+        .map((r) => {
+          const s = seedMap.get(r.id)!;
+          return { ...r, audience: s.audience, subtitle: s.subtitle, sourceName: s.sourceName, licenseBasis: s.licenseBasis };
+        });
+      await this.putMany('references', upgraded);
     }
     const els = await this.getAllBySpace<StyleElement>('elements', spaceId);
     if (els.length === 0) {
