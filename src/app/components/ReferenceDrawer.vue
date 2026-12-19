@@ -7,7 +7,7 @@ import {
   startBuildFromReference,
   syncStateToHash,
 } from '@/app/store';
-import { getLookIllustrationUrl } from '@/catalog/seedData';
+import { getLookFallbackSvgUrl, getLookIllustrationUrl } from '@/catalog/seedData';
 import { OCCASION_MAP, SLOT_SHORT_LABELS, sanitizeExternalUrl } from '@/catalog/taxonomy';
 
 const isOpen = computed(() => Boolean(appState.selectedReferenceId));
@@ -86,7 +86,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
           <img
             :src="getLookIllustrationUrl(selectedReference.illustrationKey)"
             :alt="selectedReference.title"
-            style="width: 100%; aspect-ratio: 3 / 4; object-fit: cover"
+            style="width: 100%; aspect-ratio: 3 / 4; object-fit: cover; object-position: center top"
+            @error="(e) => ((e.target as HTMLImageElement).src = getLookFallbackSvgUrl(selectedReference!.illustrationKey))"
           />
         </div>
 

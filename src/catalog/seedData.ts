@@ -189,6 +189,11 @@ export const LOOK_ILLUSTRATIONS: Record<string, LookIllustrationSpec> = {
 };
 
 export function getLookIllustrationUrl(key?: string): string {
+  const safeKey = key && LOOK_ILLUSTRATIONS[key] ? key : 'look-01';
+  return `/samples/${safeKey}.jpg`;
+}
+
+export function getLookFallbackSvgUrl(key?: string): string {
   const spec = (key && LOOK_ILLUSTRATIONS[key]) || LOOK_ILLUSTRATIONS['look-01'];
   return buildLookIllustrationSvg(spec);
 }
@@ -291,8 +296,8 @@ export function createSeedReferences(spaceId: SpaceId): ReferenceLook[] {
       occasions: ['business_meeting', 'daily_commute', 'business_travel'],
       seasons: ['春', '秋'],
       author: '衣有四时编辑部',
-      sourceName: '原创搭配插画 · 首发样例 01',
-      licenseBasis: '项目原创矢量插画（CC0 自制示例）',
+      sourceName: '实拍质感参考图 · 首发样例 01',
+      licenseBasis: '项目自制高清实拍质感图鉴素材（非私人照片，本地离线可读）',
       accessedAt: '2026-12-18',
       favoritePoint: '藏青短外套把重心留在腰线附近，领口一抹浅蓝提亮，配深棕皮鞋刚好在正式与松弛之间。',
       parts: [
@@ -323,8 +328,8 @@ export function createSeedReferences(spaceId: SpaceId): ReferenceLook[] {
       occasions: ['formal_conference', 'business_meeting', 'wedding_ceremony'],
       seasons: ['春', '秋', '冬'],
       author: '衣有四时编辑部',
-      sourceName: '原创搭配插画 · 首发样例 02',
-      licenseBasis: '项目原创矢量插画（CC0 自制示例）',
+      sourceName: '实拍质感参考图 · 首发样例 02',
+      licenseBasis: '项目自制高清实拍质感图鉴素材（非私人照片，本地离线可读）',
       accessedAt: '2026-12-18',
       favoritePoint: '纯白衬衫贴合领座，全套低饱和蓝灰黑过渡干净，没有多余装饰。',
       parts: [
@@ -352,8 +357,8 @@ export function createSeedReferences(spaceId: SpaceId): ReferenceLook[] {
       occasions: ['business_banquet', 'business_meeting', 'friends_gathering'],
       seasons: ['春', '秋'],
       author: '衣有四时编辑部',
-      sourceName: '原创搭配插画 · 首发样例 03',
-      licenseBasis: '项目原创矢量插画（CC0 自制示例）',
+      sourceName: '实拍质感参考图 · 首发样例 03',
+      licenseBasis: '项目自制高清实拍质感图鉴素材（非私人照片，本地离线可读）',
       accessedAt: '2026-12-18',
       favoritePoint: '浅色上衣配深色裤装显轻盈，米白细针织衔接燕麦外套毫无生硬边界。',
       parts: [
@@ -381,8 +386,8 @@ export function createSeedReferences(spaceId: SpaceId): ReferenceLook[] {
       occasions: ['daily_commute', 'business_travel', 'business_meeting'],
       seasons: ['春', '秋'],
       author: '衣有四时编辑部',
-      sourceName: '原创搭配插画 · 首发样例 04',
-      licenseBasis: '项目原创矢量插画（CC0 自制示例）',
+      sourceName: '实拍质感参考图 · 首发样例 04',
+      licenseBasis: '项目自制高清实拍质感图鉴素材（非私人照片，本地离线可读）',
       accessedAt: '2026-12-18',
       favoritePoint: '风衣长度过膝稳住气场，内搭燕麦针织柔化卡其与炭灰之间的冷暖差。',
       parts: [
@@ -410,8 +415,8 @@ export function createSeedReferences(spaceId: SpaceId): ReferenceLook[] {
       occasions: ['weekend_outing', 'family_casual', 'daily_commute'],
       seasons: ['春', '秋'],
       author: '衣有四时编辑部',
-      sourceName: '原创搭配插画 · 首发样例 05',
-      licenseBasis: '项目原创矢量插画（CC0 自制示例）',
+      sourceName: '实拍质感参考图 · 首发样例 05',
+      licenseBasis: '项目自制高清实拍质感图鉴素材（非私人照片，本地离线可读）',
       accessedAt: '2026-12-18',
       favoritePoint: '白 T 与白色步行鞋首尾呼应，灰与卡其的低对比让全身显得干净透气。',
       parts: [
@@ -439,8 +444,8 @@ export function createSeedReferences(spaceId: SpaceId): ReferenceLook[] {
       occasions: ['friends_gathering', 'weekend_outing', 'family_casual'],
       seasons: ['春', '秋'],
       author: '衣有四时编辑部',
-      sourceName: '原创搭配插画 · 首发样例 06',
-      licenseBasis: '项目原创矢量插画（CC0 自制示例）',
+      sourceName: '实拍质感参考图 · 首发样例 06',
+      licenseBasis: '项目自制高清实拍质感图鉴素材（非私人照片，本地离线可读）',
       accessedAt: '2026-12-18',
       favoritePoint: '军绿与深蓝牛仔天生耐看，米白内搭拉开暗色块间距，焦糖棕鞋提暖。',
       parts: [
@@ -468,8 +473,8 @@ export function createSeedReferences(spaceId: SpaceId): ReferenceLook[] {
       occasions: ['friends_gathering', 'weekend_outing', 'daily_commute'],
       seasons: ['春', '秋'],
       author: '衣有四时编辑部',
-      sourceName: '原创搭配插画 · 首发样例 07',
-      licenseBasis: '项目原创矢量插画（CC0 自制示例）',
+      sourceName: '实拍质感参考图 · 首发样例 07',
+      licenseBasis: '项目自制高清实拍质感图鉴素材（非私人照片，本地离线可读）',
       accessedAt: '2026-12-18',
       favoritePoint: '蓝白条纹只露在领口与衣襟中线，搭配燕麦裤与棕乐福鞋既有书卷气又不拘束。',
       parts: [
@@ -497,8 +502,8 @@ export function createSeedReferences(spaceId: SpaceId): ReferenceLook[] {
       occasions: ['daily_commute', 'business_meeting', 'weekend_outing'],
       seasons: ['秋', '冬', '春'],
       author: '衣有四时编辑部',
-      sourceName: '原创搭配插画 · 首发样例 08',
-      licenseBasis: '项目原创矢量插画（CC0 自制示例）',
+      sourceName: '实拍质感参考图 · 首发样例 08',
+      licenseBasis: '项目自制高清实拍质感图鉴素材（非私人照片，本地离线可读）',
       accessedAt: '2026-12-18',
       favoritePoint: '全身不超过灰、米白、黑三色，靠精良剪裁和裤脚垂坠感撑起存在感。',
       parts: [
@@ -526,8 +531,8 @@ export function createSeedReferences(spaceId: SpaceId): ReferenceLook[] {
       occasions: ['friends_gathering', 'weekend_outing', 'business_banquet'],
       seasons: ['春', '秋'],
       author: '衣有四时编辑部',
-      sourceName: '原创搭配插画 · 首发样例 09',
-      licenseBasis: '项目原创矢量插画（CC0 自制示例）',
+      sourceName: '实拍质感参考图 · 首发样例 09',
+      licenseBasis: '项目自制高清实拍质感图鉴素材（非私人照片，本地离线可读）',
       accessedAt: '2026-12-18',
       favoritePoint: '小立领和同色暗扣把中式韵味收在细节里，下装用现代西装阔腿裤避免戏服感。',
       parts: [
@@ -555,8 +560,8 @@ export function createSeedReferences(spaceId: SpaceId): ReferenceLook[] {
       occasions: ['family_casual', 'weekend_outing', 'friends_gathering'],
       seasons: ['春', '秋'],
       author: '衣有四时编辑部',
-      sourceName: '原创搭配插画 · 首发样例 10',
-      licenseBasis: '项目原创矢量插画（CC0 自制示例）',
+      sourceName: '实拍质感参考图 · 首发样例 10',
+      licenseBasis: '项目自制高清实拍质感图鉴素材（非私人照片，本地离线可读）',
       accessedAt: '2026-12-18',
       favoritePoint: '天然棉麻与羊绒的温润肌理叠加，肩袖留出舒展空间，行走间从容不迫。',
       parts: [
@@ -584,8 +589,8 @@ export function createSeedReferences(spaceId: SpaceId): ReferenceLook[] {
       occasions: ['outdoor_sport', 'weekend_outing', 'business_travel'],
       seasons: ['春', '秋', '冬'],
       author: '衣有四时编辑部',
-      sourceName: '原创搭配插画 · 首发样例 11',
-      licenseBasis: '项目原创矢量插画（CC0 自制示例）',
+      sourceName: '实拍质感参考图 · 首发样例 11',
+      licenseBasis: '项目自制高清实拍质感图鉴素材（非私人照片，本地离线可读）',
       accessedAt: '2026-12-18',
       favoritePoint: '用低饱和松林绿替代刺眼荧光色，进城乘地铁与近郊徒步无缝衔接。',
       parts: [
@@ -613,8 +618,8 @@ export function createSeedReferences(spaceId: SpaceId): ReferenceLook[] {
       occasions: ['outdoor_sport', 'family_casual', 'weekend_outing'],
       seasons: ['春', '秋', '四季'],
       author: '衣有四时编辑部',
-      sourceName: '原创搭配插画 · 首发样例 12',
-      licenseBasis: '项目原创矢量插画（CC0 自制示例）',
+      sourceName: '实拍质感参考图 · 首发样例 12',
+      licenseBasis: '项目自制高清实拍质感图鉴素材（非私人照片，本地离线可读）',
       accessedAt: '2026-12-18',
       favoritePoint: '选挺括雾灰短外套压住运动裤的居家感，内搭纯白 T 让整体利落有精神。',
       parts: [

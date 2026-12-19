@@ -9,7 +9,7 @@ import {
   startBuildFromReference,
   syncStateToHash,
 } from '@/app/store';
-import { getLookIllustrationUrl } from '@/catalog/seedData';
+import { getLookFallbackSvgUrl, getLookIllustrationUrl, LOOK_ILLUSTRATIONS } from '@/catalog/seedData';
 import {
   COLOR_PRESETS,
   ELEMENT_KIND_LABELS,
@@ -349,10 +349,28 @@ const firstLook = computed(() => appState.references[0]);
         <div v-else class="look-grid" data-testid="look-grid">
           <article v-for="look in filteredReferences" :key="look.id" class="look-card" :data-testid="`look-card-${look.id}`">
             <div class="look-media" role="button" tabindex="0" @click="openLookDetail(look)" @keydown.enter="openLookDetail(look)">
-              <img :src="getLookIllustrationUrl(look.illustrationKey)" :alt="`${look.title} 全身搭配参考图`" loading="lazy" />
+              <img
+                :src="getLookIllustrationUrl(look.illustrationKey)"
+                :alt="`${look.title} 全身搭配参考图`"
+                loading="lazy"
+                style="object-position: center top"
+                @error="(e) => ((e.target as HTMLImageElement).src = getLookFallbackSvgUrl(look.illustrationKey))"
+              />
               <div class="look-badge-row">
                 <span class="badge">{{ look.styles[0] }}</span>
-                <span class="badge badge-brand">{{ look.isBuiltin ? '原创示例' : '个人收藏' }}</span>
+                <span class="badge badge-brand">{{ look.isBuiltin ? '实拍参考' : '个人收藏' }}</span>
+              </div>
+              <div
+                v-if="look.illustrationKey && LOOK_ILLUSTRATIONS[look.illustrationKey]"
+                style="position: absolute; left: 8px; bottom: 8px; display: flex; gap: 4px; background: rgba(255,253,249,0.88); padding: 4px 6px; border-radius: 6px; border: 1px solid rgba(36,37,34,0.12)"
+              >
+                <span
+                  v-for="sw in LOOK_ILLUSTRATIONS[look.illustrationKey].swatches"
+                  :key="sw.name"
+                  class="swatch"
+                  :title="sw.name"
+                  :style="{ background: sw.hex, width: '12px', height: '12px' }"
+                />
               </div>
             </div>
             <div class="look-body">
