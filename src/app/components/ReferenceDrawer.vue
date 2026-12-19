@@ -84,7 +84,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
       <div v-else-if="selectedReference" class="drawer-body">
         <div style="max-width: 300px; margin: 0 auto; width: 100%; border-radius: 10px; overflow: hidden; border: 1px solid var(--line)">
           <img
-            :src="getLookIllustrationUrl(selectedReference.illustrationKey)"
+            :src="selectedReference.externalImageUrl || getLookIllustrationUrl(selectedReference.illustrationKey)"
             :alt="selectedReference.title"
             style="width: 100%; aspect-ratio: 3 / 4; object-fit: cover; object-position: center top"
             @error="(e) => ((e.target as HTMLImageElement).src = getLookFallbackSvgUrl(selectedReference!.illustrationKey))"

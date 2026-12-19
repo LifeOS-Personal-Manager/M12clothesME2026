@@ -92,6 +92,7 @@ export interface ReferenceLook extends BaseEntity {
   notSuitableFor: string;
   personalNote: string;
   illustrationKey?: string;
+  externalImageUrl?: string;
   photoId?: string;
   isBuiltin: boolean;
 }

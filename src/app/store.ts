@@ -51,6 +51,9 @@ export interface AppState {
   ready: boolean;
   spaceId: SpaceId;
   activeTab: NavTab;
+  catalogPack: 'core' | 'full';
+  extendedReferences: ReferenceLook[];
+  extendedLoaded: boolean;
   references: ReferenceLook[];
   elements: StyleElement[];
   wardrobe: WardrobeItem[];
@@ -78,6 +81,9 @@ export const appState = reactive<AppState>({
   ready: false,
   spaceId: 'personal',
   activeTab: 'catalog',
+  catalogPack: 'core',
+  extendedReferences: [],
+  extendedLoaded: false,
   references: [],
   elements: [],
   wardrobe: [],
@@ -141,6 +147,9 @@ export async function bootstrapApp(): Promise<void> {
 
   // 从 URL hash 恢复路由状态
   applyHashToState();
+  if (appState.catalogPack === 'full') {
+    void loadExtendedCatalog();
+  }
   if (!window.location.hash) {
     appState.activeTab = appState.outfits.length > 0 ? 'today' : 'catalog';
   }
@@ -150,6 +159,7 @@ export async function bootstrapApp(): Promise<void> {
 export function syncStateToHash(): void {
   const params = new URLSearchParams();
   params.set('tab', appState.activeTab);
+  if (appState.catalogPack === 'full') params.set('pack', 'full');
   if (appState.selectedReferenceId) params.set('ref', appState.selectedReferenceId);
   if (appState.selectedElementId) params.set('el', appState.selectedElementId);
   if (appState.selectedItemId) params.set('item', appState.selectedItemId);
@@ -169,6 +179,10 @@ export function applyHashToState(): void {
   const tab = params.get('tab') as NavTab | null;
   if (tab && ['catalog', 'today', 'plan', 'wardrobe'].includes(tab)) {
     appState.activeTab = tab;
+  }
+  appState.catalogPack = params.get('pack') === 'full' ? 'full' : 'core';
+  if (appState.catalogPack === 'full' && !appState.extendedLoaded) {
+    void loadExtendedCatalog();
   }
   appState.selectedReferenceId = params.get('ref');
   appState.selectedElementId = params.get('el');
@@ -201,14 +215,42 @@ export async function resetDemoLibrary(): Promise<void> {
   notify('示例库已恢复初始 20 件演示单品，私人库未受影响', 'success');
 }
 
+export const allActiveReferences = computed(() =>
+  appState.catalogPack === 'full'
+    ? [...appState.references, ...appState.extendedReferences]
+    : appState.references,
+);
+
 export const filteredReferences = computed(() =>
-  filterReferences(appState.references, appState.elements, appState.filter),
+  filterReferences(allActiveReferences.value, appState.elements, appState.filter),
 );
 
 export const selectedReference = computed(() => {
   if (!appState.selectedReferenceId) return null;
-  return appState.references.find((r) => r.id === appState.selectedReferenceId) ?? null;
+  return allActiveReferences.value.find((r) => r.id === appState.selectedReferenceId) ?? null;
 });
+
+/** 懒加载 280+ 套全人群/四季/十场合开放授权实拍扩展图鉴 */
+export async function loadExtendedCatalog(): Promise<void> {
+  if (appState.extendedLoaded) return;
+  try {
+    const resp = await fetch('/samples/catalog-extended.json');
+    if (!resp.ok) return;
+    const data = (await resp.json()) as ReferenceLook[];
+    appState.extendedReferences = data;
+    appState.extendedLoaded = true;
+  } catch {
+    // 断网时保持核心 12 套离线可读
+  }
+}
+
+export async function setCatalogPack(pack: 'core' | 'full'): Promise<void> {
+  appState.catalogPack = pack;
+  if (pack === 'full') {
+    await loadExtendedCatalog();
+  }
+  syncStateToHash();
+}
 
 export const isMissingReferenceId = computed(() =>
   Boolean(appState.selectedReferenceId && !selectedReference.value),

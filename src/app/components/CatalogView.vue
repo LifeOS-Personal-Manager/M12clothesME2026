@@ -3,9 +3,11 @@ import { ref, computed } from 'vue';
 import {
   addReferenceLook,
   addStyleElement,
+  allActiveReferences,
   appState,
   filteredReferences,
   selectedElementLookup,
+  setCatalogPack,
   startBuildFromReference,
   syncStateToHash,
 } from '@/app/store';
@@ -24,6 +26,23 @@ import type { AudienceTag, ElementKind, OccasionId, ReferenceLook, SeasonTag, St
 const showFiltersMobile = ref(false);
 const showCollectModal = ref(false);
 const showElementModal = ref(false);
+const visibleLimit = ref(36);
+
+const displayedReferences = computed(() => filteredReferences.value.slice(0, visibleLimit.value));
+
+function getCardImageSrc(look: ReferenceLook): string {
+  return look.externalImageUrl || getLookIllustrationUrl(look.illustrationKey);
+}
+
+function onCardImgError(e: Event, look: ReferenceLook) {
+  const img = e.target as HTMLImageElement;
+  const localPhoto = getLookIllustrationUrl(look.illustrationKey);
+  if (!img.src.endsWith(localPhoto)) {
+    img.src = localPhoto;
+  } else {
+    img.src = getLookFallbackSvgUrl(look.illustrationKey);
+  }
+}
 
 const collectForm = ref({
   title: '',
@@ -328,9 +347,29 @@ const firstLook = computed(() => appState.references[0]);
         </div>
 
         <div class="section-header" style="margin-bottom: 10px">
-          <div>
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+            <div class="chip-row">
+              <button
+                type="button"
+                class="chip"
+                :class="{ selected: appState.catalogPack === 'core' }"
+                data-testid="pack-core-btn"
+                @click="setCatalogPack('core'); visibleLimit = 36"
+              >
+                精选 12 套
+              </button>
+              <button
+                type="button"
+                class="chip"
+                :class="{ selected: appState.catalogPack === 'full' }"
+                data-testid="pack-full-btn"
+                @click="setCatalogPack('full'); visibleLimit = 36"
+              >
+                全库 296 套（四季 · 全人群实拍）
+              </button>
+            </div>
             <span class="meta-line" data-testid="catalog-result-count">
-              当前显示 {{ filteredReferences.length }} / {{ appState.references.length }} 套参考（参考库与个人衣橱分离）
+              当前显示 {{ filteredReferences.length }} / {{ allActiveReferences.length }} 套参考（参考库与个人衣橱分离）
             </span>
           </div>
         </div>
@@ -373,14 +412,14 @@ const firstLook = computed(() => appState.references[0]);
         </div>
 
         <div v-else class="look-grid" data-testid="look-grid">
-          <article v-for="look in filteredReferences" :key="look.id" class="look-card" :data-testid="`look-card-${look.id}`">
+          <article v-for="look in displayedReferences" :key="look.id" class="look-card" :data-testid="`look-card-${look.id}`">
             <div class="look-media" role="button" tabindex="0" @click="openLookDetail(look)" @keydown.enter="openLookDetail(look)">
               <img
-                :src="getLookIllustrationUrl(look.illustrationKey)"
+                :src="getCardImageSrc(look)"
                 :alt="`${look.title} 全身搭配参考图`"
                 loading="lazy"
                 style="object-position: center top"
-                @error="(e) => ((e.target as HTMLImageElement).src = getLookFallbackSvgUrl(look.illustrationKey))"
+                @error="onCardImgError($event, look)"
               />
               <div class="look-badge-row">
                 <span class="badge">{{ look.styles[0] }}</span>
@@ -420,6 +459,18 @@ const firstLook = computed(() => appState.references[0]);
               </div>
             </div>
           </article>
+        </div>
+
+        <div
+          v-if="filteredReferences.length > visibleLimit"
+          style="display: flex; justify-content: center; gap: 10px; margin-top: 16px"
+        >
+          <button type="button" class="btn" data-testid="load-more-looks-btn" @click="visibleLimit += 36">
+            加载更多（已显示 {{ displayedReferences.length }} / {{ filteredReferences.length }}）
+          </button>
+          <button type="button" class="btn btn-ghost" @click="visibleLimit = filteredReferences.length">
+            展开全部
+          </button>
         </div>
       </section>
 
