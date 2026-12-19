@@ -1,9 +1,10 @@
-import type { AudienceTag, OccasionId, Outfit, ReferenceLook, SeasonTag, StyleElement, StyleTag, WardrobeItem, WearLog } from '@/types/domain';
-import { AUDIENCE_ALIASES, OCCASION_MAP, resolveOccasionAliases } from './taxonomy';
+import type { AudienceTag, OccasionId, Outfit, ReferenceLook, RegionTag, SeasonTag, StyleElement, StyleTag, WardrobeItem, WearLog } from '@/types/domain';
+import { AUDIENCE_ALIASES, OCCASION_MAP, REGION_ALIASES, resolveOccasionAliases } from './taxonomy';
 
 export interface CatalogFilter {
   query: string;
   audiences?: AudienceTag[];
+  regions?: RegionTag[];
   styles: StyleTag[];
   occasions: OccasionId[];
   seasons: SeasonTag[];
@@ -31,6 +32,9 @@ export function filterReferences(
     if (filter.audiences && filter.audiences.length > 0 && (!look.audience || !filter.audiences.includes(look.audience))) {
       return false;
     }
+    if (filter.regions && filter.regions.length > 0 && (!look.region || !filter.regions.includes(look.region))) {
+      return false;
+    }
     if (filter.styles.length > 0 && !filter.styles.some((s) => look.styles.includes(s))) {
       return false;
     }
@@ -55,11 +59,14 @@ export function filterReferences(
       .join(' ');
 
     const audienceAliases = look.audience ? AUDIENCE_ALIASES[look.audience].join(' ') : '';
+    const regionAliases = look.region ? REGION_ALIASES[look.region].join(' ') : '';
     const haystack = [
       look.title,
       look.subtitle,
       look.audience ?? '',
       audienceAliases,
+      look.region ?? '',
+      regionAliases,
       look.styles.join(' '),
       occasionLabels,
       look.seasons.join(' '),

@@ -18,10 +18,11 @@ import {
   ELEMENT_KIND_LABELS,
   OCCASIONS,
   OCCASION_MAP,
+  REGION_TAGS,
   SEASONS,
   STYLE_TAGS,
 } from '@/catalog/taxonomy';
-import type { AudienceTag, ElementKind, OccasionId, ReferenceLook, SeasonTag, StyleTag } from '@/types/domain';
+import type { AudienceTag, ElementKind, OccasionId, ReferenceLook, RegionTag, SeasonTag, StyleTag } from '@/types/domain';
 
 const showFiltersMobile = ref(false);
 const showCollectModal = ref(false);
@@ -68,11 +69,18 @@ const hasActiveFilters = computed(
   () =>
     Boolean(appState.filter.query) ||
     (appState.filter.audiences?.length ?? 0) > 0 ||
+    (appState.filter.regions?.length ?? 0) > 0 ||
     appState.filter.styles.length > 0 ||
     appState.filter.occasions.length > 0 ||
     appState.filter.seasons.length > 0 ||
     Boolean(appState.filter.elementId),
 );
+
+function toggleRegion(r: RegionTag) {
+  const list = appState.filter.regions ?? [];
+  appState.filter.regions = list.includes(r) ? list.filter((x) => x !== r) : [...list, r];
+  syncStateToHash();
+}
 
 function toggleAudience(a: AudienceTag) {
   const list = appState.filter.audiences ?? [];
@@ -101,6 +109,7 @@ function toggleSeason(se: SeasonTag) {
 function clearAllFilters() {
   appState.filter.query = '';
   appState.filter.audiences = [];
+  appState.filter.regions = [];
   appState.filter.styles = [];
   appState.filter.occasions = [];
   appState.filter.seasons = [];
@@ -222,6 +231,23 @@ const firstLook = computed(() => appState.references[0]);
         </div>
 
         <div :class="['filter-body', { open: showFiltersMobile }]">
+          <div class="filter-group">
+            <span class="filter-label">地域风格（东南亚为主 · 全球覆盖）</span>
+            <div class="chip-row">
+              <button
+                v-for="r in REGION_TAGS"
+                :key="r"
+                type="button"
+                class="chip"
+                :class="{ selected: (appState.filter.regions ?? []).includes(r) }"
+                :data-testid="`filter-region-${r}`"
+                @click="toggleRegion(r)"
+              >
+                {{ r }}
+              </button>
+            </div>
+          </div>
+
           <div class="filter-group">
             <span class="filter-label">人群 / 家人（全人群覆盖）</span>
             <div class="chip-row">
@@ -365,7 +391,7 @@ const firstLook = computed(() => appState.references[0]);
                 data-testid="pack-full-btn"
                 @click="setCatalogPack('full'); visibleLimit = 36"
               >
-                全库 296 套（四季 · 全人群实拍）
+                全库真人实拍（东南亚为主 · 全球四季）
               </button>
             </div>
             <span class="meta-line" data-testid="catalog-result-count">

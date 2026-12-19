@@ -97,6 +97,7 @@ export const appState = reactive<AppState>({
   filter: {
     query: '',
     audiences: [],
+    regions: [],
     styles: [],
     occasions: [],
     seasons: [],

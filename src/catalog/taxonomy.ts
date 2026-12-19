@@ -1,4 +1,13 @@
-import type { AudienceTag, ElementKind, ItemStatus, OccasionId, SeasonTag, SlotType, StyleTag } from '@/types/domain';
+import type { AudienceTag, ElementKind, ItemStatus, OccasionId, RegionTag, SeasonTag, SlotType, StyleTag } from '@/types/domain';
+
+/** 地域风格标签（东南亚为主，兼顾东亚与欧美全球） */
+export const REGION_TAGS: readonly RegionTag[] = ['东南亚', '东亚', '欧美全球'] as const;
+
+export const REGION_ALIASES: Record<RegionTag, string[]> = {
+  东南亚: ['东南亚', '新加坡', '泰国', '曼谷', '越南', '奥黛', '马来', '印尼', '巴迪克', '娘惹', '卡巴雅', '菲律宾', '巴隆', '热带'],
+  东亚: ['东亚', '中国', '新中式', '汉服', '旗袍', '日本', '日系', '韩国', '韩风'],
+  欧美全球: ['欧美', '全球', '英伦', '意式', '法式', '美式', '纽约', '巴黎', '米兰', '伦敦', '北欧'],
+};
 
 /** 全人群 / 家人标签 */
 export const AUDIENCE_TAGS: readonly AudienceTag[] = [

@@ -9,6 +9,8 @@ export type NavTab = 'catalog' | 'today' | 'plan' | 'wardrobe';
 
 export type AudienceTag = '男士' | '女士' | '儿童' | '长辈' | '亲子家庭';
 
+export type RegionTag = '东南亚' | '东亚' | '欧美全球';
+
 export type StyleTag =
   | '经典商务'
   | '商务休闲'
@@ -76,6 +78,7 @@ export interface ReferenceLook extends BaseEntity {
   title: string;
   subtitle: string;
   audience?: AudienceTag;
+  region?: RegionTag;
   styles: StyleTag[];
   occasions: OccasionId[];
   seasons: SeasonTag[];
